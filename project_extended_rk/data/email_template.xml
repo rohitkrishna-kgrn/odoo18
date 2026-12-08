@@ -4,13 +4,13 @@
         <record id="project_creation_email_template" model="mail.template">
             <field name="name">Project Creation Notification</field>
             <field name="model_id" ref="project.model_project_project"/>
-            <field name="subject">New Project Created: ${object.name}</field>
-            <field name="email_to">${object.user_id.email}</field>
+            <field name="subject">New Project Created: {{ object.name }}</field>
+            <field name="email_to">{{ object.user_id.email }}</field>
             <field name="body_html" type="html">
-                    <p>Hello ${object.user_id.name},</p>
-                    <p>A new project <strong>${object.name}</strong> has been created and assigned to you.</p>
-                    <p>Customer: ${object.partner_id.name}</p>
-                    <p>Budgeted Amount: ${object.budgeted_amount}</p>
+                    <p>Hello <t t-out="object.user_id.name"/>,</p>
+                    <p>A new project <strong t-out="object.name"/> has been created and assigned to you.</p>
+                    <p>Customer: <t t-out="object.partner_id.name"/></p>
+                    <p>Budgeted Amount: <t t-out="object.budgeted_amount"/></p>
             </field>
         </record>
     </data>

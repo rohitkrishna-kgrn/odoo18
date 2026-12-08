@@ -239,8 +239,13 @@ class ProjectProject(models.Model):
     def write(self, vals):
         current_user = self.env.user
 
-        # Prevent unauthorized project manager change
-        if 'user_id' in vals and not current_user.project_manager_change_permission:
+        # Prevent unauthorized project manager change. Skipped when the change
+        # is the mirror of a Manager edit on the Services quotation line
+        # (sale.order.line._sync_project_manager_to_projects): the user made
+        # that edit in Services, not on the project.
+        if ('user_id' in vals
+                and not self.env.context.get('kgrn_pm_sync')
+                and not current_user.project_manager_change_permission):
             raise UserError(_("You don't have permission to change the Project Manager."))
 
         # Prevent manual change to allocated_hours
@@ -258,7 +263,40 @@ class ProjectProject(models.Model):
         if hold_keys_written:
             self.sudo()._sync_task_hold_state()
 
+        # Project Manager changed -> mirror it onto the Services quotation
+        # line(s) this project was created from.
+        if 'user_id' in vals:
+            self._sync_project_manager_to_sale_lines()
+
         return res
+
+    def _get_pm_sale_lines(self):
+        """Quotation lines that carry this project's Manager.
+
+        project_extended_rk links them through sale.order.line.project_id
+        (set when the order is confirmed); core sale_project links them through
+        project.sale_line_id. Both are followed.
+        """
+        self.ensure_one()
+        lines = self.env['sale.order.line'].sudo().search(
+            [('project_id', '=', self.id)])
+        return lines | self.sudo().sale_line_id
+
+    def _sync_project_manager_to_sale_lines(self):
+        """Keep the quotation line's Manager equal to the Project Manager.
+
+        A cleared Project Manager is not mirrored: the line's Manager is
+        required. Lines already equal are skipped, which is also what stops
+        the line -> project -> line round trip.
+        """
+        for project in self:
+            if not project.user_id:
+                continue
+            lines = project._get_pm_sale_lines().filtered(
+                lambda l: l.manager_id != project.user_id)
+            if lines:
+                lines.with_context(kgrn_pm_sync=True).write(
+                    {'manager_id': project.user_id.id})
 
         
 class ProjectTask(models.Model):

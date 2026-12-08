@@ -1,6 +1,6 @@
 {
     'name': 'CRM Extended RK',
-    'version': '1.58',
+    'version': '1.59',
     'depends': [
         'account',
         'sale',              # For sale.order and sale.order.line

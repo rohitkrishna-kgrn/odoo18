@@ -8,6 +8,26 @@ class SaleOrderLine(models.Model):
     # Optional: Add related field to link back to the created project
     project_id = fields.Many2one('project.project', string='Linked Project')
 
+    def write(self, vals):
+        res = super().write(vals)
+        # Manager changed in Services -> mirror it onto the project's
+        # Project Manager (project.project._sync_project_manager_to_sale_lines
+        # is the other direction).
+        if 'manager_id' in vals:
+            self._sync_project_manager_to_projects()
+        return res
+
+    def _sync_project_manager_to_projects(self):
+        Project = self.env['project.project'].sudo().with_context(active_test=False)
+        for line in self.sudo():
+            if not line.manager_id:
+                continue
+            projects = line.project_id | Project.search([('sale_line_id', '=', line.id)])
+            projects = projects.filtered(lambda p: p.user_id != line.manager_id)
+            if projects:
+                projects.with_context(kgrn_pm_sync=True).write(
+                    {'user_id': line.manager_id.id})
+
 
 class SaleOrder(models.Model):
     _inherit = 'sale.order'

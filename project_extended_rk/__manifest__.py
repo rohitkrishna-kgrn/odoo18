@@ -1,6 +1,6 @@
 {
     'name': 'Project Extended RK',
-    'version': '1.15',
+    'version': '1.16',
     'depends': ['project', 'sale', 'sale_timesheet', 'account', 'hr_timesheet', 'crm_extended_rk', 'aml_automation_extended_rk'],
     'author': 'Rohit',
     'category': 'Project',

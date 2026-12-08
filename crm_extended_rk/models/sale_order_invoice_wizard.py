@@ -8,6 +8,12 @@ class SaleOrderInvoiceWizard(models.TransientModel):
     sale_order_id = fields.Many2one('sale.order', required=True, readonly=True)
     invoice_amount = fields.Monetary(string='Invoice Amount', required=True)
     currency_id = fields.Many2one(related='sale_order_id.currency_id', readonly=True)
+    # account_extended_rk refuses a customer invoice without one
+    ar_responsible_ids = fields.Many2many(
+        'res.users', string='AR Responsible', required=True,
+        domain=[('share', '=', False)],
+        default=lambda self: self.env.user,
+    )
 
     def create_partial_invoice(self):
         self.ensure_one()
@@ -49,6 +55,8 @@ class SaleOrderInvoiceWizard(models.TransientModel):
             })],
             'invoice_date': fields.Date.today(),
         }
+        if 'ar_responsible_ids' in self.env['account.move']._fields:
+            invoice_vals['ar_responsible_ids'] = [(6, 0, self.ar_responsible_ids.ids)]
 
         invoice = self.env['account.move'].create(invoice_vals)
 

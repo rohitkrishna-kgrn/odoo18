@@ -276,6 +276,7 @@
             <form string="Create Invoice">
                 <group>
                     <field name="invoice_amount"/>
+                    <field name="ar_responsible_ids" widget="many2many_tags"/>
                 </group>
                 <footer>
                     <button string="Create" type="object" name="create_partial_invoice" class="btn-primary"/>
