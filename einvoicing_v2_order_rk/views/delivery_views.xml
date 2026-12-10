@@ -1,0 +1,449 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_v2_gap_assessment_list" model="ir.ui.view">
+        <field name="name">einv.v2.gap.assessment.list</field>
+        <field name="model">einv.v2.gap.assessment</field>
+        <field name="arch" type="xml">
+            <list string="Gap Assessments" create="0" delete="0" decoration-muted="status == 'cancelled'">
+                <field name="name"/>
+                <field name="entity_legal_name"/>
+                <field name="entity_trn" optional="show"/>
+                <field name="entity_peppol_id" optional="hide"/>
+                <field name="plan" optional="show"/>
+                <field name="order_id" optional="show"/>
+                <field name="invoice_id" optional="hide"/>
+                <field name="currency_id" column_invisible="True"/>
+                <field name="service_subtotal" sum="Total" optional="show"/>
+                <field name="status" widget="badge" decoration-success="status == 'sold'"
+                       decoration-danger="status == 'cancelled'"/>
+                <field name="stage_id" widget="badge" decoration-success="stage_is_done"/>
+                <field name="stage_is_done" column_invisible="True"/>
+                <field name="consultant_id" widget="many2one_avatar_user" optional="show"/>
+                <field name="target_date" optional="show"/>
+                <field name="activity_ids" widget="list_activity" optional="show"/>
+                <field name="received_at" optional="hide"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_v2_gap_assessment_kanban" model="ir.ui.view">
+        <field name="name">einv.v2.gap.assessment.kanban</field>
+        <field name="model">einv.v2.gap.assessment</field>
+        <field name="arch" type="xml">
+            <kanban default_group_by="stage_id" create="0" delete="0" group_create="0" group_delete="0"
+                    group_edit="0" class="o_kanban_small_column">
+                <field name="stage_id"/>
+                <field name="status"/>
+                <field name="color"/>
+                <templates>
+                    <t t-name="card" class="oe_kanban_color_#{record.color.raw_value}">
+                        <div class="d-flex justify-content-between">
+                            <field name="name" class="text-muted small"/>
+                            <span t-if="record.status.raw_value == 'cancelled'" class="badge text-bg-danger">Cancelled</span>
+                        </div>
+                        <field name="entity_legal_name" class="fw-bold"/>
+                        <field name="plan" class="small text-muted"/>
+                        <footer class="pt-1">
+                            <div class="d-flex">
+                                <field name="activity_ids" widget="kanban_activity"/>
+                                <field name="target_date" class="ms-2 small"/>
+                            </div>
+                            <field name="consultant_id" widget="many2one_avatar_user" class="ms-auto"/>
+                        </footer>
+                    </t>
+                </templates>
+            </kanban>
+        </field>
+    </record>
+
+    <record id="view_v2_gap_assessment_form" model="ir.ui.view">
+        <field name="name">einv.v2.gap.assessment.form</field>
+        <field name="model">einv.v2.gap.assessment</field>
+        <field name="arch" type="xml">
+            <form string="Gap Assessment" create="0" delete="0">
+                <header>
+                    <field name="stage_id" widget="statusbar" options="{'clickable': '1', 'fold_field': 'fold'}"
+                           domain="['|', ('applies_to', '=', 'gap'), ('applies_to', '=', 'both')]"/>
+                </header>
+                <sheet>
+                    <widget name="web_ribbon" title="Cancelled" bg_color="text-bg-danger" invisible="status != 'cancelled'"/>
+                    <widget name="web_ribbon" title="Delivered" bg_color="text-bg-success"
+                            invisible="status == 'cancelled' or not stage_is_done"/>
+                    <div class="alert alert-danger" role="alert" invisible="status != 'cancelled'">
+                        The sale was cancelled in the eInvoicing platform<field name="cancelled_at" class="d-inline ms-1"
+                        invisible="not cancelled_at"/>. Delivery fields are kept as they were.
+                    </div>
+                    <div class="oe_title">
+                        <label for="entity_legal_name"/>
+                        <h1><field name="entity_legal_name"/></h1>
+                        <h3 class="text-muted"><field name="name"/></h3>
+                    </div>
+                    <group string="Delivery" name="delivery">
+                        <group>
+                            <field name="consultant_id" widget="many2one_avatar_user"/>
+                            <field name="status" widget="badge" decoration-success="status == 'sold'"
+                                   decoration-danger="status == 'cancelled'"/>
+                        </group>
+                        <group>
+                            <field name="start_date"/>
+                            <field name="target_date"/>
+                            <field name="completed_date"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Entity" name="entity">
+                            <group>
+                                <group>
+                                    <field name="entity_trn"/>
+                                    <field name="entity_peppol_id"/>
+                                    <field name="entity_trade_licence"/>
+                                    <field name="entity_nature_of_business"/>
+                                    <field name="plan"/>
+                                    <field name="entity_address"/>
+                                </group>
+                                <group>
+                                    <field name="contact_name"/>
+                                    <field name="contact_designation"/>
+                                    <field name="contact_email" widget="email"/>
+                                    <field name="contact_phone" widget="phone"/>
+                                    <field name="emaratax_email" widget="email"/>
+                                </group>
+                            </group>
+                        </page>
+                        <page string="Commercial" name="commercial">
+                            <group>
+                                <group>
+                                    <field name="order_id"/>
+                                    <field name="invoice_id"/>
+                                    <field name="invoice_payment_state" widget="badge"
+                                           decoration-success="invoice_payment_state == 'paid'"
+                                           decoration-warning="invoice_payment_state == 'partial'"/>
+                                    <field name="application_ref"/>
+                                    <field name="group_ref"/>
+                                    <field name="subscription_ref"/>
+                                </group>
+                                <group>
+                                    <field name="product_id"/>
+                                    <field name="service_code"/>
+                                    <field name="service_quantity"/>
+                                    <field name="service_unit_price"/>
+                                    <field name="service_tax_rate"/>
+                                    <field name="currency_id" invisible="1"/>
+                                    <field name="service_subtotal"/>
+                                    <field name="service_tax_amount"/>
+                                    <field name="service_total"/>
+                                </group>
+                            </group>
+                            <group>
+                                <group>
+                                    <field name="received_at"/>
+                                    <field name="last_synced_at"/>
+                                </group>
+                            </group>
+                        </page>
+                        <page string="Delivery Notes" name="notes">
+                            <field name="delivery_notes" placeholder="Scope, findings, decisions, blockers..."/>
+                        </page>
+                        <page string="Last Payload" name="payload" groups="einvoicing_v2_order_rk.group_admin">
+                            <field name="raw_payload"/>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_v2_gap_assessment_search" model="ir.ui.view">
+        <field name="name">einv.v2.gap.assessment.search</field>
+        <field name="model">einv.v2.gap.assessment</field>
+        <field name="arch" type="xml">
+            <search string="Gap Assessments">
+                <field name="name"/>
+                <field name="entity_legal_name"/>
+                <field name="entity_trn"/>
+                <field name="entity_peppol_id"/>
+                <field name="order_id"/>
+                <field name="invoice_id"/>
+                <field name="group_ref"/>
+                <field name="consultant_id"/>
+                <field name="stage_id"/>
+                <filter string="My Assignments" name="mine" domain="[('consultant_id', '=', uid)]"/>
+                <filter string="Unassigned" name="unassigned" domain="[('consultant_id', '=', False)]"/>
+                <separator/>
+                <filter string="Open" name="open" domain="[('status', '=', 'sold'), ('stage_is_done', '=', False)]"/>
+                <filter string="Delivered" name="delivered" domain="[('stage_is_done', '=', True)]"/>
+                <filter string="Cancelled" name="cancelled" domain="[('status', '=', 'cancelled')]"/>
+                <separator/>
+                <filter string="Overdue" name="overdue"
+                        domain="[('target_date', '&lt;', context_today().strftime('%Y-%m-%d')), ('stage_is_done', '=', False), ('status', '=', 'sold')]"/>
+                <filter string="Received" name="received_at" date="received_at"/>
+                <group expand="0" string="Group By">
+                    <filter string="Delivery Status" name="group_stage" context="{'group_by': 'stage_id'}"/>
+                    <filter string="Consultant" name="group_consultant" context="{'group_by': 'consultant_id'}"/>
+                    <filter string="Plan" name="group_plan" context="{'group_by': 'plan'}"/>
+                    <filter string="Status" name="group_status" context="{'group_by': 'status'}"/>
+                    <filter string="Received Month" name="group_month" context="{'group_by': 'received_at:month'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_v2_gap_assessments" model="ir.actions.act_window">
+        <field name="name">Gap Assessments</field>
+        <field name="res_model">einv.v2.gap.assessment</field>
+        <field name="view_mode">kanban,list,form</field>
+        <field name="search_view_id" ref="view_v2_gap_assessment_search"/>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">No gap assessments yet</p>
+            <p>They arrive from the eInvoicing platform once the invoice carrying the service is paid.
+               The entity and commercial details are read-only; the delivery status, consultant, dates,
+               notes are yours to edit, and a resync never changes them.</p>
+        </field>
+    </record>
+
+    <record id="view_v2_project_list" model="ir.ui.view">
+        <field name="name">einv.v2.project.list</field>
+        <field name="model">einv.v2.project</field>
+        <field name="arch" type="xml">
+            <list string="Connector Projects" create="0" delete="0" decoration-muted="status == 'cancelled'">
+                <field name="name"/>
+                <field name="entity_legal_name"/>
+                <field name="entity_trn" optional="show"/>
+                <field name="entity_peppol_id" optional="hide"/>
+                <field name="plan" optional="show"/>
+                <field name="erp_system" widget="badge"/>
+                <field name="order_id" optional="show"/>
+                <field name="invoice_id" optional="hide"/>
+                <field name="currency_id" column_invisible="True"/>
+                <field name="service_subtotal" sum="Total" optional="show"/>
+                <field name="status" widget="badge" decoration-success="status == 'sold'"
+                       decoration-danger="status == 'cancelled'"/>
+                <field name="stage_id" widget="badge" decoration-success="stage_is_done"/>
+                <field name="stage_is_done" column_invisible="True"/>
+                <field name="consultant_id" widget="many2one_avatar_user" optional="show"/>
+                <field name="target_date" optional="show"/>
+                <field name="activity_ids" widget="list_activity" optional="show"/>
+                <field name="received_at" optional="hide"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_v2_project_kanban" model="ir.ui.view">
+        <field name="name">einv.v2.project.kanban</field>
+        <field name="model">einv.v2.project</field>
+        <field name="arch" type="xml">
+            <kanban default_group_by="stage_id" create="0" delete="0" group_create="0" group_delete="0"
+                    group_edit="0" class="o_kanban_small_column">
+                <field name="stage_id"/>
+                <field name="status"/>
+                <field name="color"/>
+                <templates>
+                    <t t-name="card" class="oe_kanban_color_#{record.color.raw_value}">
+                        <div class="d-flex justify-content-between">
+                            <field name="name" class="text-muted small"/>
+                            <span t-if="record.status.raw_value == 'cancelled'" class="badge text-bg-danger">Cancelled</span>
+                        </div>
+                        <field name="entity_legal_name" class="fw-bold"/>
+                        <field name="plan" class="small text-muted"/>
+                            <div><field name="erp_system" widget="badge"/></div>
+                        <footer class="pt-1">
+                            <div class="d-flex">
+                                <field name="activity_ids" widget="kanban_activity"/>
+                                <field name="target_date" class="ms-2 small"/>
+                            </div>
+                            <field name="consultant_id" widget="many2one_avatar_user" class="ms-auto"/>
+                        </footer>
+                    </t>
+                </templates>
+            </kanban>
+        </field>
+    </record>
+
+    <record id="view_v2_project_form" model="ir.ui.view">
+        <field name="name">einv.v2.project.form</field>
+        <field name="model">einv.v2.project</field>
+        <field name="arch" type="xml">
+            <form string="Connector Project" create="0" delete="0">
+                <header>
+                    <field name="stage_id" widget="statusbar" options="{'clickable': '1', 'fold_field': 'fold'}"
+                           domain="['|', ('applies_to', '=', 'project'), ('applies_to', '=', 'both')]"/>
+                </header>
+                <sheet>
+                    <widget name="web_ribbon" title="Cancelled" bg_color="text-bg-danger" invisible="status != 'cancelled'"/>
+                    <widget name="web_ribbon" title="Delivered" bg_color="text-bg-success"
+                            invisible="status == 'cancelled' or not stage_is_done"/>
+                    <div class="alert alert-danger" role="alert" invisible="status != 'cancelled'">
+                        The sale was cancelled in the eInvoicing platform<field name="cancelled_at" class="d-inline ms-1"
+                        invisible="not cancelled_at"/>. Delivery fields are kept as they were.
+                    </div>
+                    <div class="oe_title">
+                        <label for="entity_legal_name"/>
+                        <h1><field name="entity_legal_name"/></h1>
+                        <h3 class="text-muted"><field name="name"/></h3>
+                    </div>
+                    <group string="Delivery" name="delivery">
+                        <group>
+                            <field name="consultant_id" widget="many2one_avatar_user"/>
+                            <field name="status" widget="badge" decoration-success="status == 'sold'"
+                                   decoration-danger="status == 'cancelled'"/>
+                        </group>
+                        <group>
+                            <field name="start_date"/>
+                            <field name="target_date"/>
+                            <field name="completed_date"/>
+                        </group>
+                    </group>
+                    <group string="ERP" name="erp">
+                        <group>
+                            <field name="erp_system"/>
+                            <field name="erp_version"/>
+                            <field name="erp_hosting"/>
+                        </group>
+                        <group>
+                            <field name="erp_contact_name"/>
+                            <field name="erp_contact_email" widget="email"/>
+                            <field name="erp_contact_phone" widget="phone"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Entity" name="entity">
+                            <group>
+                                <group>
+                                    <field name="entity_trn"/>
+                                    <field name="entity_peppol_id"/>
+                                    <field name="entity_trade_licence"/>
+                                    <field name="entity_nature_of_business"/>
+                                    <field name="plan"/>
+                                    <field name="entity_address"/>
+                                </group>
+                                <group>
+                                    <field name="contact_name"/>
+                                    <field name="contact_designation"/>
+                                    <field name="contact_email" widget="email"/>
+                                    <field name="contact_phone" widget="phone"/>
+                                    <field name="emaratax_email" widget="email"/>
+                                </group>
+                            </group>
+                        </page>
+                        <page string="Commercial" name="commercial">
+                            <group>
+                                <group>
+                                    <field name="order_id"/>
+                                    <field name="invoice_id"/>
+                                    <field name="invoice_payment_state" widget="badge"
+                                           decoration-success="invoice_payment_state == 'paid'"
+                                           decoration-warning="invoice_payment_state == 'partial'"/>
+                                    <field name="application_ref"/>
+                                    <field name="group_ref"/>
+                                    <field name="subscription_ref"/>
+                                </group>
+                                <group>
+                                    <field name="product_id"/>
+                                    <field name="service_code"/>
+                                    <field name="service_quantity"/>
+                                    <field name="service_unit_price"/>
+                                    <field name="service_tax_rate"/>
+                                    <field name="currency_id" invisible="1"/>
+                                    <field name="service_subtotal"/>
+                                    <field name="service_tax_amount"/>
+                                    <field name="service_total"/>
+                                </group>
+                            </group>
+                            <group>
+                                <group>
+                                    <field name="received_at"/>
+                                    <field name="last_synced_at"/>
+                                </group>
+                            </group>
+                        </page>
+                        <page string="Delivery Notes" name="notes">
+                            <field name="delivery_notes" placeholder="Scope, findings, decisions, blockers..."/>
+                        </page>
+                        <page string="Last Payload" name="payload" groups="einvoicing_v2_order_rk.group_admin">
+                            <field name="raw_payload"/>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_v2_project_search" model="ir.ui.view">
+        <field name="name">einv.v2.project.search</field>
+        <field name="model">einv.v2.project</field>
+        <field name="arch" type="xml">
+            <search string="Connector Projects">
+                <field name="name"/>
+                <field name="entity_legal_name"/>
+                <field name="entity_trn"/>
+                <field name="entity_peppol_id"/>
+                <field name="order_id"/>
+                <field name="invoice_id"/>
+                <field name="group_ref"/>
+                <field name="consultant_id"/>
+                <field name="stage_id"/>
+                <filter string="My Assignments" name="mine" domain="[('consultant_id', '=', uid)]"/>
+                <filter string="Unassigned" name="unassigned" domain="[('consultant_id', '=', False)]"/>
+                <separator/>
+                <filter string="Open" name="open" domain="[('status', '=', 'sold'), ('stage_is_done', '=', False)]"/>
+                <filter string="Delivered" name="delivered" domain="[('stage_is_done', '=', True)]"/>
+                <filter string="Cancelled" name="cancelled" domain="[('status', '=', 'cancelled')]"/>
+                <separator/>
+                <filter string="Odoo" name="erp_odoo" domain="[('erp_system', '=', 'odoo')]"/>
+                <filter string="Zoho" name="erp_zoho" domain="[('erp_system', '=', 'zoho')]"/>
+                <filter string="QuickBooks" name="erp_quickbooks" domain="[('erp_system', '=', 'quickbooks')]"/>
+                <filter string="Business Central" name="erp_bc" domain="[('erp_system', '=', 'business_central')]"/>
+                <separator/>
+                <filter string="Overdue" name="overdue"
+                        domain="[('target_date', '&lt;', context_today().strftime('%Y-%m-%d')), ('stage_is_done', '=', False), ('status', '=', 'sold')]"/>
+                <filter string="Received" name="received_at" date="received_at"/>
+                <group expand="0" string="Group By">
+                    <filter string="Delivery Status" name="group_stage" context="{'group_by': 'stage_id'}"/>
+                    <filter string="Consultant" name="group_consultant" context="{'group_by': 'consultant_id'}"/>
+                    <filter string="ERP System" name="group_erp" context="{'group_by': 'erp_system'}"/>
+                    <filter string="Plan" name="group_plan" context="{'group_by': 'plan'}"/>
+                    <filter string="Status" name="group_status" context="{'group_by': 'status'}"/>
+                    <filter string="Received Month" name="group_month" context="{'group_by': 'received_at:month'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_v2_projects" model="ir.actions.act_window">
+        <field name="name">Connector Projects</field>
+        <field name="res_model">einv.v2.project</field>
+        <field name="view_mode">kanban,list,form</field>
+        <field name="search_view_id" ref="view_v2_project_search"/>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">No connector projects yet</p>
+            <p>They arrive from the eInvoicing platform once the invoice carrying the service is paid.
+               The entity and commercial details are read-only; the delivery status, consultant, dates,
+               notes and ERP details are yours to edit, and a resync never changes them.</p>
+        </field>
+    </record>
+
+    <record id="view_v2_delivery_stage_list" model="ir.ui.view">
+        <field name="name">einv.v2.delivery.stage.list</field>
+        <field name="model">einv.v2.delivery.stage</field>
+        <field name="arch" type="xml">
+            <list string="Delivery Stages" editable="bottom">
+                <field name="sequence" widget="handle"/>
+                <field name="name"/>
+                <field name="code"/>
+                <field name="applies_to"/>
+                <field name="is_done"/>
+                <field name="fold"/>
+                <field name="active" widget="boolean_toggle"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_v2_delivery_stages" model="ir.actions.act_window">
+        <field name="name">Delivery Stages</field>
+        <field name="res_model">einv.v2.delivery.stage</field>
+        <field name="view_mode">list</field>
+        <field name="context">{'active_test': False}</field>
+    </record>
+</odoo>

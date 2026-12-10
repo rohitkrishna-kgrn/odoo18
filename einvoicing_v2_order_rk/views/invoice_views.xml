@@ -1,0 +1,198 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_v2_invoice_list" model="ir.ui.view">
+        <field name="name">einv.v2.invoice.list</field>
+        <field name="model">einv.v2.invoice</field>
+        <field name="arch" type="xml">
+            <list string="V2 Invoices" create="0" edit="0" delete="0">
+                <field name="name"/>
+                <field name="order_id"/>
+                <field name="customer_name"/>
+                <field name="invoice_date"/>
+                <field name="due_date" optional="show"/>
+                <field name="status" widget="badge" decoration-muted="status == 'cancelled'"/>
+                <field name="currency_id" column_invisible="True"/>
+                <field name="amount_total" sum="Total"/>
+                <field name="amount_paid" sum="Paid"/>
+                <field name="amount_due" sum="Due"/>
+                <field name="payment_state" widget="badge" decoration-success="payment_state == 'paid'"
+                       decoration-warning="payment_state == 'partial'"/>
+                <field name="paid_date" optional="show"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_v2_invoice_form" model="ir.ui.view">
+        <field name="name">einv.v2.invoice.form</field>
+        <field name="model">einv.v2.invoice</field>
+        <field name="arch" type="xml">
+            <form string="V2 Invoice" create="0" edit="0" delete="0">
+                <header>
+                    <field name="status" widget="statusbar" statusbar_visible="draft,issued"/>
+                </header>
+                <sheet>
+                    <widget name="web_ribbon" title="Paid" bg_color="text-bg-success" invisible="payment_state != 'paid'"/>
+                    <widget name="web_ribbon" title="Cancelled" bg_color="text-bg-danger" invisible="status != 'cancelled'"/>
+                    <div class="oe_title">
+                        <label for="name"/>
+                        <h1><field name="name"/></h1>
+                    </div>
+                    <group>
+                        <group>
+                            <field name="order_id"/>
+                            <field name="customer_name"/>
+                            <field name="external_id"/>
+                            <field name="currency_id"/>
+                        </group>
+                        <group>
+                            <field name="invoice_date"/>
+                            <field name="due_date"/>
+                            <field name="payment_state"/>
+                            <field name="paid_date"/>
+                            <field name="last_synced_at"/>
+                        </group>
+                    </group>
+                    <group class="oe_subtotal_footer">
+                        <field name="amount_untaxed"/>
+                        <field name="amount_tax"/>
+                        <field name="amount_total" class="oe_subtotal_footer_separator"/>
+                        <field name="amount_paid"/>
+                        <field name="amount_due" class="oe_subtotal_footer_separator"/>
+                    </group>
+                    <notebook>
+                        <page string="Payments" name="payments">
+                            <field name="payment_ids">
+                                <list decoration-danger="is_reversal" decoration-muted="reversed">
+                                    <field name="is_reversal" column_invisible="True"/>
+                                    <field name="reversed" optional="show"/>
+                                    <field name="payment_date"/>
+                                    <field name="reference"/>
+                                    <field name="method"/>
+                                    <field name="currency_id" column_invisible="True"/>
+                                    <field name="amount" sum="Total"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Notes" name="notes"><field name="notes"/></page>
+                        <page string="Last Payload" name="payload" groups="einvoicing_v2_order_rk.group_admin">
+                            <field name="raw_payload"/>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_v2_invoice_search" model="ir.ui.view">
+        <field name="name">einv.v2.invoice.search</field>
+        <field name="model">einv.v2.invoice</field>
+        <field name="arch" type="xml">
+            <search string="V2 Invoices">
+                <field name="name"/>
+                <field name="order_id"/>
+                <field name="customer_name"/>
+                <filter string="Not Paid" name="not_paid" domain="[('payment_state', '=', 'not_paid')]"/>
+                <filter string="Partially Paid" name="partial" domain="[('payment_state', '=', 'partial')]"/>
+                <filter string="Paid" name="paid" domain="[('payment_state', '=', 'paid')]"/>
+                <separator/>
+                <filter string="Overdue" name="overdue"
+                        domain="[('payment_state', '!=', 'paid'), ('status', '!=', 'cancelled'), ('due_date', '&lt;', context_today().strftime('%Y-%m-%d'))]"/>
+                <filter string="Cancelled" name="cancelled" domain="[('status', '=', 'cancelled')]"/>
+                <filter string="Invoice Date" name="invoice_date" date="invoice_date"/>
+                <group expand="0" string="Group By">
+                    <filter string="Order" name="group_order" context="{'group_by': 'order_id'}"/>
+                    <filter string="Customer" name="group_customer" context="{'group_by': 'customer_name'}"/>
+                    <filter string="Payment Status" name="group_payment" context="{'group_by': 'payment_state'}"/>
+                    <filter string="Invoice Month" name="group_month" context="{'group_by': 'invoice_date:month'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_v2_invoices" model="ir.actions.act_window">
+        <field name="name">V2 Invoices</field>
+        <field name="res_model">einv.v2.invoice</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_v2_invoice_search"/>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">No V2 invoices yet</p>
+            <p>Invoices arrive from the eInvoicing middleware, linked to their order. They are not accounting entries.</p>
+        </field>
+    </record>
+
+    <!-- Payments -->
+    <record id="view_v2_payment_list" model="ir.ui.view">
+        <field name="name">einv.v2.payment.list</field>
+        <field name="model">einv.v2.payment</field>
+        <field name="arch" type="xml">
+            <list string="V2 Payments" create="0" edit="0" delete="0"
+                  decoration-danger="is_reversal" decoration-muted="reversed">
+                <field name="payment_date"/>
+                <field name="invoice_id"/>
+                <field name="order_id"/>
+                <field name="reference"/>
+                <field name="method"/>
+                <field name="is_reversal" column_invisible="True"/>
+                <field name="reversed" optional="show"/>
+                <field name="reversal_of_id" optional="show"/>
+                <field name="currency_id" column_invisible="True"/>
+                <field name="amount" sum="Total"/>
+                <field name="received_at" optional="hide"/>
+            </list>
+        </field>
+    </record>
+    <record id="view_v2_payment_form" model="ir.ui.view">
+        <field name="name">einv.v2.payment.form</field>
+        <field name="model">einv.v2.payment</field>
+        <field name="arch" type="xml">
+            <form string="V2 Payment" create="0" edit="0" delete="0">
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="invoice_id"/>
+                            <field name="order_id"/>
+                            <field name="reference"/>
+                            <field name="method"/>
+                            <field name="is_reversal"/>
+                            <field name="reversal_of_id" invisible="not reversal_of_id"/>
+                            <field name="reversed" invisible="is_reversal"/>
+                        </group>
+                        <group>
+                            <field name="payment_date"/>
+                            <field name="currency_id" invisible="1"/>
+                            <field name="amount"/>
+                            <field name="received_at"/>
+                        </group>
+                    </group>
+                    <field name="notes"/>
+                    <group groups="einvoicing_v2_order_rk.group_admin"><field name="raw_payload"/></group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="view_v2_payment_search" model="ir.ui.view">
+        <field name="name">einv.v2.payment.search</field>
+        <field name="model">einv.v2.payment</field>
+        <field name="arch" type="xml">
+            <search string="V2 Payments">
+                <field name="reference"/>
+                <field name="invoice_id"/>
+                <field name="order_id"/>
+                <filter string="Reversals" name="reversals" domain="[('is_reversal', '=', True)]"/>
+                <filter string="Reversed" name="reversed" domain="[('reversed', '=', True)]"/>
+                <filter string="Payment Date" name="payment_date" date="payment_date"/>
+                <group expand="0" string="Group By">
+                    <filter string="Method" name="group_method" context="{'group_by': 'method'}"/>
+                    <filter string="Payment Month" name="group_month" context="{'group_by': 'payment_date:month'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+    <record id="action_v2_payments" model="ir.actions.act_window">
+        <field name="name">V2 Payments</field>
+        <field name="res_model">einv.v2.payment</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_v2_payment_search"/>
+    </record>
+</odoo>

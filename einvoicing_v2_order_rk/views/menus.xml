@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <menuitem id="menu_v2_root" name="Einvoicing V2 Order"
+              web_icon="einvoicing_v2_order_rk,static/description/icon.png"
+              sequence="16" groups="group_user"/>
+    <menuitem id="menu_v2_dashboard" name="Dashboard" parent="menu_v2_root" action="action_v2_dashboard" sequence="5"/>
+    <menuitem id="menu_v2_orders" name="Orders" parent="menu_v2_root" action="action_v2_orders" sequence="10"/>
+    <menuitem id="menu_v2_aml_requests" name="AML Requests" parent="menu_v2_root" action="action_v2_aml_requests" sequence="15"/>
+    <menuitem id="menu_v2_invoices" name="Invoices" parent="menu_v2_root" action="action_v2_invoices" sequence="20"/>
+    <menuitem id="menu_v2_payments" name="Payments" parent="menu_v2_root" action="action_v2_payments" sequence="30"/>
+    <menuitem id="menu_v2_delivery" name="Delivery" parent="menu_v2_root" sequence="35"/>
+    <menuitem id="menu_v2_gap_assessments" name="Gap Assessments" parent="menu_v2_delivery"
+              action="action_v2_gap_assessments" sequence="10"/>
+    <menuitem id="menu_v2_projects" name="Connector Projects" parent="menu_v2_delivery"
+              action="action_v2_projects" sequence="20"/>
+    <menuitem id="menu_v2_products" name="Products" parent="menu_v2_root" action="action_v2_products" sequence="40"/>
+    <menuitem id="menu_v2_config" name="Configuration" parent="menu_v2_root" sequence="90" groups="group_admin"/>
+    <menuitem id="menu_v2_api_settings" name="API Access" parent="menu_v2_config"
+              action="action_v2_api_settings" sequence="10" groups="group_admin"/>
+    <menuitem id="menu_v2_api_log" name="API Log" parent="menu_v2_config"
+              action="action_v2_api_log" sequence="20" groups="group_admin"/>
+    <menuitem id="menu_v2_notify_config" name="Notifications" parent="menu_v2_config"
+              action="action_v2_notify_config" sequence="25" groups="group_admin"/>
+    <menuitem id="menu_v2_delivery_stages" name="Delivery Stages" parent="menu_v2_config"
+              action="action_v2_delivery_stages" sequence="30" groups="group_admin"/>
+</odoo>

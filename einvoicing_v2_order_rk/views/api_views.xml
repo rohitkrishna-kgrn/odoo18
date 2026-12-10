@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- API Access: the token the eInvoicing platform keeps in its env -->
+    <record id="view_v2_api_settings_form" model="ir.ui.view">
+        <field name="name">einv.v2.api.settings.form</field>
+        <field name="model">einv.v2.api.settings</field>
+        <field name="arch" type="xml">
+            <form string="API Access" create="0" delete="0">
+                <sheet>
+                    <div class="oe_title"><h1>Middleware API Access</h1></div>
+                    <p class="text-muted">
+                        Put the token in the eInvoicing platform's environment and send it on every call as
+                        <code>Authorization: Bearer &lt;token&gt;</code>. Regenerating it stops the old token at once.
+                    </p>
+                    <group>
+                        <field name="base_url" widget="CopyClipboardChar" readonly="1"/>
+                        <field name="token" widget="CopyClipboardChar" readonly="1"/>
+                    </group>
+                    <button name="action_regenerate_token" type="object" string="Regenerate token"
+                            class="btn-secondary" icon="fa-refresh"
+                            confirm="The current token stops working immediately. The eInvoicing platform must be updated with the new one. Continue?"/>
+                    <separator string="Endpoints"/>
+                    <field name="endpoints_html" readonly="1" nolabel="1"/>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="action_v2_api_settings" model="ir.actions.act_window">
+        <field name="name">API Access</field>
+        <field name="res_model">einv.v2.api.settings</field>
+        <field name="view_mode">form</field>
+        <field name="target">inline</field>
+    </record>
+
+    <!-- API log -->
+    <record id="view_v2_api_log_list" model="ir.ui.view">
+        <field name="name">einv.v2.api.log.list</field>
+        <field name="model">einv.v2.api.log</field>
+        <field name="arch" type="xml">
+            <list string="API Log" create="0" edit="0" delete="0"
+                  decoration-danger="status_code &gt;= 500" decoration-warning="status_code &gt;= 400 and status_code &lt; 500">
+                <field name="create_date" string="When"/>
+                <field name="method"/>
+                <field name="endpoint"/>
+                <field name="reference"/>
+                <field name="status_code"/>
+                <field name="error" optional="show"/>
+                <field name="duration_ms" optional="hide"/>
+                <field name="remote_addr" optional="hide"/>
+            </list>
+        </field>
+    </record>
+    <record id="view_v2_api_log_form" model="ir.ui.view">
+        <field name="name">einv.v2.api.log.form</field>
+        <field name="model">einv.v2.api.log</field>
+        <field name="arch" type="xml">
+            <form string="API Call" create="0" edit="0" delete="0">
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="create_date" string="When"/>
+                            <field name="method"/>
+                            <field name="endpoint"/>
+                            <field name="reference"/>
+                        </group>
+                        <group>
+                            <field name="status_code"/>
+                            <field name="success"/>
+                            <field name="duration_ms"/>
+                            <field name="remote_addr"/>
+                        </group>
+                    </group>
+                    <field name="error" invisible="not error"/>
+                    <notebook>
+                        <page string="Request"><field name="request_body"/></page>
+                        <page string="Response"><field name="response_body"/></page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="view_v2_api_log_search" model="ir.ui.view">
+        <field name="name">einv.v2.api.log.search</field>
+        <field name="model">einv.v2.api.log</field>
+        <field name="arch" type="xml">
+            <search string="API Log">
+                <field name="reference"/>
+                <field name="endpoint"/>
+                <filter string="Errors" name="errors" domain="[('success', '=', False)]"/>
+                <filter string="Today" name="today"
+                        domain="[('create_date', '&gt;=', context_today().strftime('%Y-%m-%d'))]"/>
+                <group expand="0" string="Group By">
+                    <filter string="Endpoint" name="group_endpoint" context="{'group_by': 'endpoint'}"/>
+                    <filter string="HTTP Status" name="group_status" context="{'group_by': 'status_code'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+    <record id="action_v2_api_log" model="ir.actions.act_window">
+        <field name="name">API Log</field>
+        <field name="res_model">einv.v2.api.log</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_v2_api_log_search"/>
+    </record>
+</odoo>

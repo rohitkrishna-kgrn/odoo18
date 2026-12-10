@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <!-- Starting lifecycle only: the consultants can rename, reorder, add or
+         archive stages under Configuration. noupdate keeps their changes. -->
+    <record id="stage_gap_new" model="einv.v2.delivery.stage">
+        <field name="name">New</field><field name="code">new</field>
+        <field name="applies_to">gap</field><field name="sequence">10</field>
+    </record>
+    <record id="stage_gap_scheduled" model="einv.v2.delivery.stage">
+        <field name="name">Scheduled</field><field name="code">scheduled</field>
+        <field name="applies_to">gap</field><field name="sequence">20</field>
+    </record>
+    <record id="stage_gap_in_progress" model="einv.v2.delivery.stage">
+        <field name="name">In Progress</field><field name="code">in_progress</field>
+        <field name="applies_to">gap</field><field name="sequence">30</field>
+    </record>
+    <record id="stage_gap_report_shared" model="einv.v2.delivery.stage">
+        <field name="name">Report Shared</field><field name="code">report_shared</field>
+        <field name="applies_to">gap</field><field name="sequence">40</field>
+    </record>
+    <record id="stage_gap_completed" model="einv.v2.delivery.stage">
+        <field name="name">Completed</field><field name="code">completed</field>
+        <field name="applies_to">gap</field><field name="sequence">50</field>
+        <field name="is_done" eval="True"/><field name="fold" eval="True"/>
+    </record>
+
+    <record id="stage_prj_new" model="einv.v2.delivery.stage">
+        <field name="name">New</field><field name="code">new</field>
+        <field name="applies_to">project</field><field name="sequence">10</field>
+    </record>
+    <record id="stage_prj_requirements" model="einv.v2.delivery.stage">
+        <field name="name">Requirements</field><field name="code">requirements</field>
+        <field name="applies_to">project</field><field name="sequence">20</field>
+    </record>
+    <record id="stage_prj_build" model="einv.v2.delivery.stage">
+        <field name="name">Connector Setup</field><field name="code">setup</field>
+        <field name="applies_to">project</field><field name="sequence">30</field>
+    </record>
+    <record id="stage_prj_uat" model="einv.v2.delivery.stage">
+        <field name="name">UAT</field><field name="code">uat</field>
+        <field name="applies_to">project</field><field name="sequence">40</field>
+    </record>
+    <record id="stage_prj_live" model="einv.v2.delivery.stage">
+        <field name="name">Live</field><field name="code">live</field>
+        <field name="applies_to">project</field><field name="sequence">50</field>
+        <field name="is_done" eval="True"/><field name="fold" eval="True"/>
+    </record>
+
+    <record id="stage_on_hold" model="einv.v2.delivery.stage">
+        <field name="name">On Hold</field><field name="code">on_hold</field>
+        <field name="applies_to">both</field><field name="sequence">90</field>
+        <field name="fold" eval="True"/>
+    </record>
+</odoo>

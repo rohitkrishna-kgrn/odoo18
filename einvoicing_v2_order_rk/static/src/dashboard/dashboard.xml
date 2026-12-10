@@ -1,0 +1,393 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+<t t-name="einvoicing_v2_order_rk.Dashboard">
+<div class="o_action o_ev2_shell">
+<div class="o_ev2_dash">
+
+    <!-- Header + filters -->
+    <div class="o_ev2_head">
+        <div class="o_ev2_title">
+            <h1>Einvoicing V2 Overview</h1>
+            <div class="o_ev2_scope" t-if="data">
+                <span t-esc="periodLabel"/>
+                <span t-if="compareLabel" class="o_ev2_scope_cmp"> · <t t-esc="compareLabel"/></span>
+                <span t-if="state.kind"> · <t t-esc="kindLabel"/> orders</span>
+            </div>
+        </div>
+        <div class="o_ev2_tools">
+            <button class="btn btn-light o_ev2_icon_btn" t-on-click="() => this.load()" title="Refresh" aria-label="Refresh">
+                <i t-attf-class="fa fa-refresh #{state.loading ? 'fa-spin' : ''}"/>
+            </button>
+            <button t-attf-class="btn btn-light o_ev2_auto #{state.autoRefresh ? 'o_ev2_auto_on' : ''}"
+                    t-on-click="toggleAuto" title="Refresh every 2 minutes while this page is open">
+                <i t-attf-class="fa #{state.autoRefresh ? 'fa-toggle-on' : 'fa-toggle-off'} me-1"/>Live
+            </button>
+            <span class="o_ev2_updated" t-if="data">Updated <t t-esc="ago(data.generated_at)"/></span>
+        </div>
+    </div>
+
+    <div class="o_ev2_filters">
+        <div class="o_ev2_pills" role="group" aria-label="Period">
+            <t t-foreach="periods" t-as="p" t-key="p[0]">
+                <button t-attf-class="o_ev2_pill #{state.period === p[0] ? 'active' : ''}"
+                        t-on-click="() => this.setPeriod(p[0])" t-esc="p[1]"/>
+            </t>
+        </div>
+        <div class="o_ev2_range">
+            <input type="date" class="form-control form-control-sm" aria-label="From"
+                   t-att-value="state.dateFrom" t-on-change="(ev) => this.onDateChange('dateFrom', ev)"/>
+            <span class="text-muted">to</span>
+            <input type="date" class="form-control form-control-sm" aria-label="To"
+                   t-att-value="state.dateTo" t-on-change="(ev) => this.onDateChange('dateTo', ev)"/>
+        </div>
+        <select class="form-select form-select-sm o_ev2_kind" t-on-change="onKindChange" aria-label="Order kind">
+            <option value="" t-att-selected="!state.kind">All order kinds</option>
+            <t t-if="data">
+                <t t-foreach="data.kinds" t-as="k" t-key="k.key">
+                    <option t-att-value="k.key" t-att-selected="state.kind === k.key" t-esc="k.label"/>
+                </t>
+            </t>
+        </select>
+    </div>
+
+    <div t-if="state.error" class="alert alert-danger" role="alert"><t t-esc="state.error"/></div>
+
+    <t t-if="data">
+    <div t-attf-class="o_ev2_body #{state.loading ? 'o_ev2_dim' : ''}">
+
+    <!-- KPI tiles -->
+    <div class="o_ev2_kpis">
+        <t t-foreach="data.kpis" t-as="kpi" t-key="kpi.key">
+            <button class="o_ev2_kpi" t-on-click="() => this.open(kpi.action)" t-att-title="fmtKpiFull(kpi)">
+                <div class="o_ev2_kpi_label">
+                    <t t-esc="kpi.label"/>
+                    <span t-if="kpi.status === 'critical'" class="o_ev2_st o_ev2_st_critical ms-1">
+                        <i class="fa fa-exclamation-circle"/> Action</span>
+                </div>
+                <div class="o_ev2_kpi_value" t-esc="fmtKpi(kpi)"/>
+                <div class="o_ev2_kpi_foot">
+                    <span t-if="kpi.delta !== null and kpi.delta !== undefined"
+                          t-attf-class="o_ev2_delta #{deltaClass(kpi.delta)}">
+                        <i t-attf-class="fa #{deltaIcon(kpi.delta)}"/> <t t-esc="deltaText(kpi.delta)"/>
+                    </span>
+                    <span class="o_ev2_kpi_sub" t-esc="kpi.sub"/>
+                </div>
+            </button>
+        </t>
+    </div>
+
+    <!-- Trend + mix -->
+    <div class="o_ev2_grid">
+        <section class="o_ev2_card o_ev2_span8">
+            <header class="o_ev2_card_head">
+                <div>
+                    <h2>Revenue trend</h2>
+                    <p>Ordered, invoiced and collected per month, last 12 months to the period end. Click a month for its invoices.</p>
+                </div>
+                <button class="btn btn-sm btn-light" t-on-click="toggleTrendTable">
+                    <i t-attf-class="fa #{state.trendTable ? 'fa-line-chart' : 'fa-table'} me-1"/>
+                    <t t-esc="state.trendTable ? 'Chart' : 'Table'"/>
+                </button>
+            </header>
+            <div class="o_ev2_legend">
+                <t t-foreach="data.trend.series" t-as="s" t-key="s.key">
+                    <span class="o_ev2_legend_item">
+                        <i class="o_ev2_swatch o_ev2_swatch_line" t-att-style="swatch(series[s_index])"/>
+                        <t t-esc="s.label"/> <strong t-esc="fmtMoney(trendTotal(s), true)"/>
+                    </span>
+                </t>
+            </div>
+            <div t-if="!state.trendTable" class="o_ev2_chart o_ev2_chart_lg"><canvas t-ref="trendChart"/></div>
+            <div t-else="" class="o_ev2_table_wrap">
+                <table class="o_ev2_table">
+                    <thead><tr><th>Month</th>
+                        <t t-foreach="data.trend.series" t-as="s" t-key="s.key"><th class="text-end" t-esc="s.label"/></t>
+                    </tr></thead>
+                    <tbody>
+                        <t t-foreach="data.trend.labels" t-as="m" t-key="m_index">
+                            <tr class="o_ev2_click" t-on-click="() => this.openMonth(m_index)">
+                                <td t-esc="m"/>
+                                <t t-foreach="data.trend.series" t-as="s" t-key="s.key">
+                                    <td class="text-end" t-esc="fmtMoney(s.data[m_index])"/>
+                                </t>
+                            </tr>
+                        </t>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="o_ev2_card o_ev2_span4">
+            <header class="o_ev2_card_head"><div><h2>Order mix</h2><p>Order value in the period, by kind.</p></div></header>
+            <t t-if="kindSegments.length">
+                <div class="o_ev2_segbar o_ev2_segbar_tall">
+                    <t t-foreach="kindSegments" t-as="k" t-key="k.key">
+                        <button class="o_ev2_seg" t-att-style="segStyle(k.value, kindColor[k.key])"
+                                t-on-click="() => this.open(k.action)"
+                                t-att-title="k.label + ': ' + fmtMoney(k.value)">
+                            <span t-attf-class="#{k.key === 'upgrade' ? 'o_ev2_seg_dark' : ''}"
+                                  t-esc="segLabel(k.value, sum(data.by_kind, 'value'))"/>
+                        </button>
+                    </t>
+                </div>
+            </t>
+            <div t-else="" class="o_ev2_empty_bar">No orders in this period</div>
+            <ul class="o_ev2_list">
+                <t t-foreach="data.by_kind" t-as="k" t-key="k.key">
+                    <li class="o_ev2_click" t-on-click="() => this.open(k.action)">
+                        <i class="o_ev2_swatch" t-att-style="swatch(kindColor[k.key])"/>
+                        <span class="o_ev2_list_name" t-esc="k.label"/>
+                        <span class="o_ev2_list_meta"><t t-esc="fmtInt(k.count)"/> orders</span>
+                        <strong class="o_ev2_list_val" t-esc="fmtMoney(k.value, true)"/>
+                    </li>
+                </t>
+            </ul>
+            <h3 class="o_ev2_subhead">Payment status</h3>
+            <div class="o_ev2_segbar o_ev2_segbar_thin" t-if="paymentTotal">
+                <t t-foreach="data.payment_split" t-as="p" t-key="p.key">
+                    <span t-if="p.value" t-attf-class="o_ev2_seg o_ev2_seg_#{p.key}" t-att-style="'flex-grow: ' + p.value"/>
+                </t>
+            </div>
+            <ul class="o_ev2_list">
+                <t t-foreach="data.payment_split" t-as="p" t-key="p.key">
+                    <li class="o_ev2_click" t-on-click="() => this.open(p.action)">
+                        <span t-attf-class="o_ev2_st #{paymentMeta[p.key].cls}"><i t-attf-class="fa #{paymentMeta[p.key].icon}"/></span>
+                        <span class="o_ev2_list_name" t-esc="p.label"/>
+                        <span class="o_ev2_list_meta"><t t-esc="fmtInt(p.count)"/></span>
+                        <strong class="o_ev2_list_val" t-esc="fmtMoney(p.value, true)"/>
+                    </li>
+                </t>
+            </ul>
+        </section>
+
+        <!-- Receivables + renewals -->
+        <section class="o_ev2_card o_ev2_span6">
+            <header class="o_ev2_card_head"><div><h2>Receivables aging</h2>
+                <p>Amount still due today, by days past the due date. Click a bar for its invoices.</p></div></header>
+            <t t-if="sum(data.aging, 'count')">
+                <div class="o_ev2_chart o_ev2_chart_md"><canvas t-ref="agingChart"/></div>
+            </t>
+            <div t-else="" class="o_ev2_empty"><i class="fa fa-check-circle"/> Nothing outstanding</div>
+        </section>
+
+        <section class="o_ev2_card o_ev2_span6">
+            <header class="o_ev2_card_head">
+                <div><h2>Renewals due</h2><p>Subscriptions whose paid period ends in the next 90 days, or lapsed in the last 30.</p></div>
+                <button class="btn btn-sm btn-light" t-if="data.renewals.total" t-on-click="() => this.open(data.renewals.action)">
+                    All <t t-esc="data.renewals.total"/></button>
+            </header>
+            <div class="o_ev2_minis">
+                <div class="o_ev2_mini"><span class="o_ev2_st o_ev2_st_critical"><i class="fa fa-exclamation-circle"/></span>
+                    <strong t-esc="data.renewals.buckets.lapsed"/><span>Lapsed</span></div>
+                <div class="o_ev2_mini"><span class="o_ev2_st o_ev2_st_warning"><i class="fa fa-clock-o"/></span>
+                    <strong t-esc="data.renewals.buckets.d30"/><span>0-30 days</span></div>
+                <div class="o_ev2_mini"><strong t-esc="data.renewals.buckets.d60"/><span>31-60 days</span></div>
+                <div class="o_ev2_mini"><strong t-esc="data.renewals.buckets.d90"/><span>61-90 days</span></div>
+            </div>
+            <table class="o_ev2_table" t-if="data.renewals.rows.length">
+                <thead><tr><th>Customer</th><th>Subscription</th><th>Ends</th><th class="text-end">When</th></tr></thead>
+                <tbody>
+                    <t t-foreach="data.renewals.rows" t-as="r" t-key="r.id">
+                        <tr class="o_ev2_click" t-on-click="() => this.openRecord('einv.v2.order', r.id)">
+                            <td class="o_ev2_trunc" t-esc="r.customer"/>
+                            <td class="o_ev2_muted" t-esc="r.subscription"/>
+                            <td t-esc="fmtDate(r.period_end)"/>
+                            <td class="text-end">
+                                <span t-if="r.days &lt; 0" class="o_ev2_st o_ev2_st_critical me-1"><i class="fa fa-exclamation-circle"/></span>
+                                <t t-esc="renewalWhen(r.days)"/>
+                            </td>
+                        </tr>
+                    </t>
+                </tbody>
+            </table>
+            <div t-else="" class="o_ev2_empty">No renewals due in the next 90 days</div>
+        </section>
+
+        <!-- Delivery pipelines -->
+        <t t-foreach="[['gap', 'Gap assessments', 'fa-search'], ['project', 'Connector projects', 'fa-plug']]" t-as="blk" t-key="blk[0]">
+            <t t-set="b" t-value="data[blk[0]]"/>
+            <section class="o_ev2_card o_ev2_span6">
+                <header class="o_ev2_card_head">
+                    <div><h2><i t-attf-class="fa #{blk[2]} me-2 o_ev2_muted"/><t t-esc="blk[1]"/></h2>
+                        <p><t t-esc="fmtInt(b.total)"/> sold · <t t-esc="fmtMoney(b.value, true)"/> service value
+                            <t t-if="b.avg_days !== null"> · <t t-esc="b.avg_days"/> days avg to deliver</t></p></div>
+                    <button class="btn btn-sm btn-light" t-on-click="() => this.open(b.open.action)">Open board</button>
+                </header>
+                <div class="o_ev2_minis">
+                    <button class="o_ev2_mini" t-on-click="() => this.open(b.new_in_period.action)">
+                        <strong t-esc="b.new_in_period.count"/><span>New in period</span></button>
+                    <button class="o_ev2_mini" t-on-click="() => this.open(b.open.action)">
+                        <strong t-esc="b.open.count"/><span>Open</span></button>
+                    <button class="o_ev2_mini" t-on-click="() => this.open(b.unassigned.action)">
+                        <span t-if="b.unassigned.count" class="o_ev2_st o_ev2_st_warning"><i class="fa fa-user-times"/></span>
+                        <strong t-esc="b.unassigned.count"/><span>Unassigned</span></button>
+                    <button class="o_ev2_mini" t-on-click="() => this.open(b.overdue.action)">
+                        <span t-if="b.overdue.count" class="o_ev2_st o_ev2_st_critical"><i class="fa fa-exclamation-circle"/></span>
+                        <strong t-esc="b.overdue.count"/><span>Overdue</span></button>
+                    <button class="o_ev2_mini" t-on-click="() => this.open(b.delivered.action)">
+                        <span t-if="b.delivered.count" class="o_ev2_st o_ev2_st_good"><i class="fa fa-check-circle"/></span>
+                        <strong t-esc="b.delivered.count"/><span>Delivered</span></button>
+                </div>
+                <h3 class="o_ev2_subhead">By delivery status</h3>
+                <ul class="o_ev2_meters">
+                    <t t-foreach="b.stages" t-as="st" t-key="st.id">
+                        <li class="o_ev2_click" t-on-click="() => this.open(st.action)">
+                            <span class="o_ev2_meter_name">
+                                <i t-if="st.done" class="fa fa-check-circle o_ev2_st_good me-1" title="Delivered stage"/>
+                                <t t-esc="st.label"/></span>
+                            <span class="o_ev2_meter_track"><span class="o_ev2_meter_fill" t-att-style="widthStyle(st.count, stageMax(b))"/></span>
+                            <strong class="o_ev2_meter_val" t-esc="st.count"/>
+                        </li>
+                    </t>
+                </ul>
+                <t t-if="blk[0] === 'project'">
+                    <h3 class="o_ev2_subhead">By ERP system <small class="o_ev2_muted">(open / total)</small></h3>
+                    <ul class="o_ev2_meters">
+                        <t t-foreach="b.erp" t-as="e" t-key="e.key">
+                            <li class="o_ev2_click" t-on-click="() => this.open(e.action)">
+                                <span class="o_ev2_meter_name" t-esc="e.label"/>
+                                <span class="o_ev2_meter_track"><span class="o_ev2_meter_fill" t-att-style="widthStyle(e.count, erpMax)"/></span>
+                                <strong class="o_ev2_meter_val"><t t-esc="e.open"/> / <t t-esc="e.count"/></strong>
+                            </li>
+                        </t>
+                    </ul>
+                </t>
+                <div class="o_ev2_note" t-if="b.cancelled.count">
+                    <button class="btn btn-link btn-sm p-0" t-on-click="() => this.open(b.cancelled.action)">
+                        <t t-esc="b.cancelled.count"/> cancelled by the platform</button>
+                </div>
+            </section>
+        </t>
+
+        <!-- Consultants + AML -->
+        <section class="o_ev2_card o_ev2_span7">
+            <header class="o_ev2_card_head"><div><h2>Consultant workload</h2>
+                <p>Open gap assessments and projects per consultant. Click a count to open those records.</p></div></header>
+            <table class="o_ev2_table" t-if="data.consultants.length">
+                <thead><tr><th>Consultant</th><th class="o_ev2_bar_col">Open</th>
+                    <th class="text-end">Gap</th><th class="text-end">Projects</th>
+                    <th class="text-end">Overdue</th><th class="text-end">Delivered</th></tr></thead>
+                <tbody>
+                    <t t-foreach="data.consultants" t-as="c" t-key="c.id">
+                        <tr>
+                            <td t-attf-class="o_ev2_trunc #{c.id ? '' : 'o_ev2_muted fst-italic'}" t-esc="c.name"/>
+                            <td class="o_ev2_bar_col"><span class="o_ev2_inline_bar">
+                                <span class="o_ev2_meter_fill" t-att-style="widthStyle(c.open, consultantMax)"/></span>
+                                <strong t-esc="c.open"/></td>
+                            <td class="text-end"><a href="#" t-on-click.prevent="() => this.openConsultantGap(c)" t-esc="c.gap"/></td>
+                            <td class="text-end"><a href="#" t-on-click.prevent="() => this.openConsultant(c)" t-esc="c.project"/></td>
+                            <td class="text-end">
+                                <span t-if="c.overdue" class="o_ev2_st o_ev2_st_critical me-1"><i class="fa fa-exclamation-circle"/></span>
+                                <t t-esc="c.overdue"/></td>
+                            <td class="text-end o_ev2_muted" t-esc="c.delivered"/>
+                        </tr>
+                    </t>
+                </tbody>
+            </table>
+            <div t-else="" class="o_ev2_empty">No gap assessments or projects yet</div>
+        </section>
+
+        <section class="o_ev2_card o_ev2_span5">
+            <header class="o_ev2_card_head"><div><h2>AML requests</h2>
+                <p>Reviews opened by onboarding and migration orders.</p></div></header>
+            <div class="o_ev2_minis o_ev2_minis_3">
+                <button class="o_ev2_mini" t-on-click="() => this.open(data.aml.pending.action)">
+                    <span t-if="data.aml.pending.count" class="o_ev2_st o_ev2_st_warning"><i class="fa fa-hourglass-half"/></span>
+                    <strong t-esc="data.aml.pending.count"/><span>To review</span></button>
+                <button class="o_ev2_mini" t-on-click="() => this.open(data.aml.accepted.action)">
+                    <span class="o_ev2_st o_ev2_st_good"><i class="fa fa-check-circle"/></span>
+                    <strong t-esc="data.aml.accepted.count"/><span>Accepted</span></button>
+                <button class="o_ev2_mini" t-on-click="() => this.open(data.aml.bypassed.action)">
+                    <span class="o_ev2_st o_ev2_st_none"><i class="fa fa-share"/></span>
+                    <strong t-esc="data.aml.bypassed.count"/><span>Bypassed</span></button>
+            </div>
+            <p class="o_ev2_note" t-if="data.aml.oldest_days !== null">
+                <i class="fa fa-clock-o me-1"/>Oldest request waiting <strong t-esc="data.aml.oldest_days"/> days.</p>
+        </section>
+
+        <!-- Top customers + services -->
+        <section class="o_ev2_card o_ev2_span6">
+            <header class="o_ev2_card_head"><div><h2>Top customers</h2><p>By order value in the period.</p></div></header>
+            <table class="o_ev2_table" t-if="data.top_customers.length">
+                <thead><tr><th>Customer</th><th class="o_ev2_bar_col">Value</th><th class="text-end">Orders</th><th class="text-end">Due</th></tr></thead>
+                <tbody>
+                    <t t-foreach="data.top_customers" t-as="c" t-key="c_index">
+                        <tr class="o_ev2_click" t-on-click="() => this.open(c.action)">
+                            <td class="o_ev2_trunc" t-esc="c.name"/>
+                            <td class="o_ev2_bar_col"><span class="o_ev2_inline_bar">
+                                <span class="o_ev2_meter_fill" t-att-style="widthStyle(c.value, data.top_customers[0].value)"/></span>
+                                <strong t-esc="fmtMoney(c.value, true)"/></td>
+                            <td class="text-end" t-esc="c.count"/>
+                            <td class="text-end" t-esc="fmtMoney(c.due, true)"/>
+                        </tr>
+                    </t>
+                </tbody>
+            </table>
+            <div t-else="" class="o_ev2_empty">No orders in this period</div>
+        </section>
+
+        <section class="o_ev2_card o_ev2_span6">
+            <header class="o_ev2_card_head"><div><h2>Top services</h2><p>By untaxed line value in the period.</p></div></header>
+            <table class="o_ev2_table" t-if="data.top_services.length">
+                <thead><tr><th>Service</th><th class="o_ev2_bar_col">Value</th><th class="text-end">Qty</th><th class="text-end">Orders</th></tr></thead>
+                <tbody>
+                    <t t-foreach="data.top_services" t-as="s" t-key="s_index">
+                        <tr class="o_ev2_click" t-on-click="() => this.open(s.action)">
+                            <td class="o_ev2_trunc"><t t-esc="s.name"/> <small class="o_ev2_muted" t-if="s.code" t-esc="s.code"/></td>
+                            <td class="o_ev2_bar_col"><span class="o_ev2_inline_bar">
+                                <span class="o_ev2_meter_fill" t-att-style="widthStyle(s.value, data.top_services[0].value)"/></span>
+                                <strong t-esc="fmtMoney(s.value, true)"/></td>
+                            <td class="text-end" t-esc="fmtInt(s.qty)"/>
+                            <td class="text-end" t-esc="s.count"/>
+                        </tr>
+                    </t>
+                </tbody>
+            </table>
+            <div t-else="" class="o_ev2_empty">No order lines in this period</div>
+        </section>
+
+        <!-- Activity + API -->
+        <section t-attf-class="o_ev2_card #{data.api ? 'o_ev2_span6' : 'o_ev2_span12'}">
+            <header class="o_ev2_card_head"><div><h2>Latest from the platform</h2><p>Most recent records received through the API.</p></div></header>
+            <ul class="o_ev2_feed" t-if="data.recent.length">
+                <t t-foreach="data.recent" t-as="e" t-key="e_index">
+                    <li class="o_ev2_click" t-on-click="() => this.openRecord(e.model, e.id)">
+                        <span t-attf-class="o_ev2_feed_icon o_ev2_feed_#{e.type}"><i t-attf-class="fa #{e.icon}"/></span>
+                        <span class="o_ev2_feed_text"><strong t-esc="e.title"/><small t-esc="e.sub"/></span>
+                        <span class="o_ev2_feed_when" t-att-title="fmtDateTime(e.when)" t-esc="ago(e.when)"/>
+                    </li>
+                </t>
+            </ul>
+            <div t-else="" class="o_ev2_empty">Nothing received yet</div>
+        </section>
+
+        <section class="o_ev2_card o_ev2_span6" t-if="data.api">
+            <header class="o_ev2_card_head"><div><h2>API health</h2><p>Middleware calls, last 14 days. Administrators only.</p></div></header>
+            <div class="o_ev2_minis o_ev2_minis_3">
+                <button class="o_ev2_mini" t-on-click="() => this.open(data.api.action)">
+                    <strong t-esc="fmtInt(data.api.calls_24h)"/><span>Calls, 24h</span></button>
+                <button class="o_ev2_mini" t-on-click="() => this.open(data.api.errors_action)">
+                    <span t-if="data.api.errors_24h" class="o_ev2_st o_ev2_st_critical"><i class="fa fa-exclamation-circle"/></span>
+                    <span t-else="" class="o_ev2_st o_ev2_st_good"><i class="fa fa-check-circle"/></span>
+                    <strong t-esc="fmtInt(data.api.errors_24h)"/><span>Errors, 24h (<t t-esc="data.api.error_rate"/>%)</span></button>
+                <div class="o_ev2_mini"><strong t-esc="data.api.last_ok ? ago(data.api.last_ok) : 'Never'"/><span>Last good call</span></div>
+            </div>
+            <div class="o_ev2_legend">
+                <span class="o_ev2_legend_item"><i class="o_ev2_swatch" t-att-style="swatch(series[0])"/>Succeeded</span>
+                <span class="o_ev2_legend_item"><i class="o_ev2_swatch o_ev2_swatch_critical"/>Failed</span>
+            </div>
+            <div class="o_ev2_chart o_ev2_chart_sm"><canvas t-ref="apiChart"/></div>
+            <p class="o_ev2_note" t-if="data.api.last_error">
+                <span class="o_ev2_st o_ev2_st_critical me-1"><i class="fa fa-exclamation-circle"/></span>
+                Last error <t t-esc="ago(data.api.last_error.when)"/>:
+                <code t-esc="data.api.last_error.status"/><t t-esc="' '"/><code t-esc="data.api.last_error.endpoint"/>
+                <t t-esc="' - '"/><span class="o_ev2_muted" t-esc="data.api.last_error.message"/></p>
+        </section>
+    </div>
+    </div>
+    </t>
+    <div t-elif="!state.error" class="o_ev2_loading"><i class="fa fa-circle-o-notch fa-spin me-2"/>Loading dashboard...</div>
+</div>
+</div>
+</t>
+</templates>

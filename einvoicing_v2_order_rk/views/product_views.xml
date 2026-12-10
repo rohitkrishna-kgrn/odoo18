@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_v2_product_list" model="ir.ui.view">
+        <field name="name">einv.v2.product.list</field>
+        <field name="model">einv.v2.product</field>
+        <field name="arch" type="xml">
+            <list string="V2 Products" create="0" edit="0" delete="0">
+                <field name="code"/>
+                <field name="name"/>
+                <field name="uom"/>
+                <field name="unit_price"/>
+                <field name="tax_rate"/>
+                <field name="first_seen" optional="show"/>
+                <field name="last_seen" optional="show"/>
+            </list>
+        </field>
+    </record>
+    <record id="view_v2_product_form" model="ir.ui.view">
+        <field name="name">einv.v2.product.form</field>
+        <field name="model">einv.v2.product</field>
+        <field name="arch" type="xml">
+            <form string="V2 Product" create="0" edit="0" delete="0">
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_view_orders" type="object" class="oe_stat_button" icon="fa-file-text-o">
+                            <field name="order_count" widget="statinfo" string="Orders"/>
+                        </button>
+                    </div>
+                    <div class="oe_title">
+                        <label for="name"/>
+                        <h1><field name="name"/></h1>
+                    </div>
+                    <group>
+                        <group>
+                            <field name="code"/>
+                            <field name="uom"/>
+                            <field name="unit_price"/>
+                            <field name="tax_rate"/>
+                        </group>
+                        <group>
+                            <field name="first_seen"/>
+                            <field name="last_seen"/>
+                        </group>
+                    </group>
+                    <field name="description" placeholder="No description"/>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="view_v2_product_search" model="ir.ui.view">
+        <field name="name">einv.v2.product.search</field>
+        <field name="model">einv.v2.product</field>
+        <field name="arch" type="xml">
+            <search string="V2 Products">
+                <field name="name"/>
+                <field name="code"/>
+                <filter string="Archived" name="archived" domain="[('active', '=', False)]"/>
+            </search>
+        </field>
+    </record>
+    <record id="action_v2_products" model="ir.actions.act_window">
+        <field name="name">V2 Products</field>
+        <field name="res_model">einv.v2.product</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_v2_product_search"/>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">No V2 products yet</p>
+            <p>Products are created from order lines the first time they are seen, then reused.</p>
+        </field>
+    </record>
+</odoo>

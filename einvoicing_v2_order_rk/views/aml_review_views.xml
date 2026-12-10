@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_v2_aml_request_list" model="ir.ui.view">
+        <field name="name">einv.v2.aml.request.list</field>
+        <field name="model">einv.v2.aml.request</field>
+        <field name="arch" type="xml">
+            <list string="AML Requests" create="0" edit="0" delete="0"
+                  decoration-info="state == 'pending'" decoration-muted="state == 'bypassed'">
+                <field name="name"/>
+                <field name="order_id"/>
+                <field name="customer_name"/>
+                <field name="order_date"/>
+                <field name="currency_id" column_invisible="True"/>
+                <field name="amount_total" optional="show"/>
+                <field name="state" widget="badge" decoration-info="state == 'pending'"
+                       decoration-success="state == 'accepted'" decoration-muted="state == 'bypassed'"/>
+                <field name="aml_reference" optional="show"/>
+                <field name="aml_state" optional="show" widget="badge"/>
+                <field name="partner_id" optional="show"/>
+                <field name="decided_by" optional="hide"/>
+                <field name="decided_on" optional="hide"/>
+                <field name="can_decide" column_invisible="True"/>
+                <button name="action_accept" type="object" string="Accept" icon="fa-check"
+                        class="btn-link text-success" invisible="not can_decide"
+                        confirm="Open an AML case for this order in the AML module (New Request)?"/>
+                <button name="action_open_bypass" type="object" string="Bypass" icon="fa-forward"
+                        class="btn-link" invisible="not can_decide"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_v2_aml_request_form" model="ir.ui.view">
+        <field name="name">einv.v2.aml.request.form</field>
+        <field name="model">einv.v2.aml.request</field>
+        <field name="arch" type="xml">
+            <form string="AML Request" create="0" edit="0" delete="0">
+                <header>
+                    <field name="can_decide" invisible="1"/>
+                    <button name="action_accept" type="object" string="Accept" class="btn-primary"
+                            invisible="not can_decide"
+                            confirm="Open an AML case for this order in the AML module (New Request)?"/>
+                    <button name="action_open_bypass" type="object" string="Bypass" invisible="not can_decide"/>
+                    <field name="state" widget="statusbar"/>
+                </header>
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_open_aml_case" type="object" class="oe_stat_button"
+                                icon="fa-shield" invisible="not aml_request_id">
+                            <div class="o_stat_info">
+                                <span class="o_stat_value"><field name="aml_reference"/></span>
+                                <span class="o_stat_text">AML Case</span>
+                            </div>
+                        </button>
+                    </div>
+                    <widget name="web_ribbon" title="Bypassed" bg_color="text-bg-secondary" invisible="state != 'bypassed'"/>
+                    <div class="oe_title">
+                        <label for="name"/>
+                        <h1><field name="name"/></h1>
+                    </div>
+                    <group>
+                        <group string="Order">
+                            <field name="order_id"/>
+                            <field name="order_date"/>
+                            <field name="currency_id" invisible="1"/>
+                            <field name="amount_total"/>
+                        </group>
+                        <group string="Customer">
+                            <field name="customer_name"/>
+                            <field name="customer_trn"/>
+                            <field name="customer_email"/>
+                        </group>
+                    </group>
+                    <group invisible="state == 'pending'">
+                        <group string="Decision">
+                            <field name="decided_by"/>
+                            <field name="decided_on"/>
+                            <field name="bypass_reason" invisible="state != 'bypassed'"/>
+                        </group>
+                        <group string="AML Case" invisible="not aml_request_id">
+                            <field name="aml_request_id"/>
+                            <field name="aml_state"/>
+                            <field name="partner_id"/>
+                        </group>
+                    </group>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_v2_aml_request_search" model="ir.ui.view">
+        <field name="name">einv.v2.aml.request.search</field>
+        <field name="model">einv.v2.aml.request</field>
+        <field name="arch" type="xml">
+            <search string="AML Requests">
+                <field name="name"/>
+                <field name="order_id"/>
+                <field name="customer_name"/>
+                <field name="aml_reference"/>
+                <filter string="To Review" name="pending" domain="[('state', '=', 'pending')]"/>
+                <filter string="Accepted" name="accepted" domain="[('state', '=', 'accepted')]"/>
+                <filter string="Bypassed" name="bypassed" domain="[('state', '=', 'bypassed')]"/>
+                <group expand="0" string="Group By">
+                    <filter string="Status" name="group_state" context="{'group_by': 'state'}"/>
+                    <filter string="Customer" name="group_customer" context="{'group_by': 'customer_name'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_v2_aml_requests" model="ir.actions.act_window">
+        <field name="name">AML Requests</field>
+        <field name="res_model">einv.v2.aml.request</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_v2_aml_request_search"/>
+        <field name="context">{'search_default_pending': 1}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">No AML requests to review</p>
+            <p>Every new V2 order adds one here. <b>Accept</b> opens an AML case in the AML module
+               (New Request); <b>Bypass</b> closes it with a reason.</p>
+        </field>
+    </record>
+
+    <!-- Bypass reason popup -->
+    <record id="view_v2_aml_bypass_wizard_form" model="ir.ui.view">
+        <field name="name">einv.v2.aml.bypass.wizard.form</field>
+        <field name="model">einv.v2.aml.bypass.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Bypass AML Request">
+                <field name="request_id" invisible="1"/>
+                <p>No AML case will be opened for this order. The reason is kept on the request and in its chatter.</p>
+                <field name="reason" placeholder="Why is the AML check not needed?" required="1"/>
+                <footer>
+                    <button name="action_confirm" type="object" string="Bypass" class="btn-primary"/>
+                    <button string="Cancel" special="cancel" class="btn-secondary"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <!-- The AML case shows the V2 order it came from -->
+    <record id="view_aml_request_form_v2" model="ir.ui.view">
+        <field name="name">aml.request.form.einvoicing.v2</field>
+        <field name="model">aml.request</field>
+        <field name="inherit_id" ref="aml_automation_extended_rk.view_aml_request_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//group/field[@name='sale_order_id']" position="after">
+                <field name="einv_v2_order_id" invisible="not einv_v2_order_id"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

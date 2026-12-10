@@ -1,0 +1,449 @@
+// Einvoicing V2 dashboard.
+// Chrome uses Odoo's SCSS variables (the backend has no --bs-* CSS vars).
+// Data colours: validated dataviz palette (series blue / orange / aqua, then yellow, magenta
+// for the kind mix); status good / warning / critical always with an icon + label.
+// Text never wears a data colour.
+
+$ev2-blue: #257de0;
+$ev2-blue-hover: #1b64be;
+$ev2-good: #0aac23;
+$ev2-good-text: #006c10;
+$ev2-warning: #fbb315;
+$ev2-critical: #dc3c3d;
+$ev2-none: #c2c2c2;
+$ev2-track: #f0f0f0;
+$ev2-ink: #191919;
+$ev2-ink-2: #666666;
+$ev2-hairline: #e7e7e7;
+$ev2-ring: rgba(11, 11, 11, 0.10);
+$ev2-accent: #F15C22; // KGRN orange: title rule only, never data
+
+.o_ev2_shell {
+    height: 100%;
+    display: flex;
+    flex-flow: column nowrap;
+    overflow: hidden;
+}
+
+.o_ev2_dash {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 20px 24px 48px;
+    background: $o-webclient-background-color;
+    overflow-y: auto;
+    overflow-x: hidden;
+    color: $ev2-ink;
+    font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+    @include media-breakpoint-down(md) {
+        padding: 14px 12px 32px;
+    }
+
+    button { font: inherit; color: inherit; }
+
+    // ── Header ─────────────────────────────────────────────────────────
+    .o_ev2_head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 14px;
+    }
+    .o_ev2_title h1 {
+        margin: 0;
+        font-size: 22px;
+        font-weight: 700;
+        color: $headings-color;
+        letter-spacing: -0.01em;
+        &::after {
+            content: '';
+            display: block;
+            width: 36px;
+            height: 3px;
+            margin-top: 6px;
+            border-radius: 2px;
+            background: $ev2-accent;
+        }
+    }
+    .o_ev2_scope {
+        margin-top: 8px;
+        font-size: 12px;
+        color: $ev2-ink-2;
+    }
+    .o_ev2_tools {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+    .o_ev2_icon_btn { width: 34px; padding-left: 0; padding-right: 0; }
+    .o_ev2_auto { font-size: 12px; }
+    .o_ev2_auto_on i { color: $ev2-good-text; }
+    .o_ev2_updated { font-size: 11px; color: $ev2-ink-2; white-space: nowrap; }
+
+    .o_ev2_filters {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 12px;
+        margin-bottom: 16px;
+        background: $o-view-background-color;
+        border: 1px solid $ev2-hairline;
+        border-radius: 8px;
+    }
+    .o_ev2_pills {
+        display: inline-flex;
+        flex-wrap: wrap;
+        gap: 2px;
+        padding: 2px;
+        background: $ev2-track;
+        border-radius: 7px;
+    }
+    .o_ev2_pill {
+        border: 0;
+        background: transparent;
+        padding: 4px 10px;
+        border-radius: 5px;
+        font-size: 12px;
+        color: $ev2-ink-2;
+        cursor: pointer;
+        &:hover { color: $ev2-ink; }
+        &.active {
+            background: $o-view-background-color;
+            color: $ev2-ink;
+            font-weight: 600;
+            box-shadow: 0 1px 2px $ev2-ring;
+        }
+    }
+    .o_ev2_range {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+        input { width: 140px; }
+    }
+    .o_ev2_kind { width: auto; min-width: 160px; margin-left: auto; }
+
+    .o_ev2_body { transition: opacity .15s; }
+    .o_ev2_dim { opacity: .55; pointer-events: none; }
+    .o_ev2_loading { padding: 60px; text-align: center; color: $ev2-ink-2; }
+
+    // ── KPI tiles ──────────────────────────────────────────────────────
+    .o_ev2_kpis {
+        display: grid;
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        gap: 12px;
+        margin-bottom: 16px;
+        @include media-breakpoint-down(xl) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        @include media-breakpoint-down(sm) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    .o_ev2_kpi {
+        text-align: left;
+        border: 1px solid $ev2-hairline;
+        background: $o-view-background-color;
+        border-radius: 8px;
+        padding: 14px 16px 12px;
+        cursor: pointer;
+        transition: border-color .12s, box-shadow .12s;
+        &:hover { border-color: $ev2-none; box-shadow: 0 2px 8px $ev2-ring; }
+    }
+    .o_ev2_kpi_label {
+        font-size: 12px;
+        color: $ev2-ink-2;
+        font-weight: 600;
+        display: flex;
+        align-items: center;
+    }
+    .o_ev2_kpi_value {
+        font-size: 24px;
+        font-weight: 700;
+        margin: 6px 0 4px;
+        letter-spacing: -0.02em;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .o_ev2_kpi_foot {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        align-items: center;
+        font-size: 11px;
+    }
+    .o_ev2_kpi_sub { color: $ev2-ink-2; }
+    .o_ev2_delta {
+        font-weight: 600;
+        padding: 1px 5px;
+        border-radius: 4px;
+        background: $ev2-track;
+        i { font-size: 9px; }
+    }
+    .o_ev2_delta_up { color: $ev2-good-text; }
+    .o_ev2_delta_down { color: #b3261e; }
+    .o_ev2_delta_flat { color: $ev2-ink-2; }
+
+    // ── Grid + cards ───────────────────────────────────────────────────
+    .o_ev2_grid {
+        display: grid;
+        grid-template-columns: repeat(12, minmax(0, 1fr));
+        gap: 16px;
+    }
+    @each $n in 4, 5, 6, 7, 8, 12 {
+        .o_ev2_span#{$n} {
+            grid-column: span #{$n};
+            @include media-breakpoint-down(lg) { grid-column: span 12; }
+        }
+    }
+    .o_ev2_card {
+        background: $o-view-background-color;
+        border: 1px solid $ev2-hairline;
+        border-radius: 8px;
+        padding: 16px 18px;
+        min-width: 0;
+    }
+    .o_ev2_card_head {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 10px;
+        margin-bottom: 12px;
+        h2 { font-size: 15px; font-weight: 700; margin: 0 0 2px; color: $headings-color; }
+        p { font-size: 12px; color: $ev2-ink-2; margin: 0; }
+        .btn { white-space: nowrap; }
+    }
+    .o_ev2_subhead {
+        font-size: 12px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: .04em;
+        color: $ev2-ink-2;
+        margin: 16px 0 8px;
+    }
+    .o_ev2_muted { color: $ev2-ink-2; }
+    .o_ev2_note { font-size: 12px; color: $ev2-ink-2; margin: 12px 0 0; }
+    .o_ev2_empty, .o_ev2_empty_bar {
+        padding: 22px 8px;
+        text-align: center;
+        color: $ev2-ink-2;
+        font-size: 13px;
+        background: $ev2-track;
+        border-radius: 6px;
+    }
+    .o_ev2_empty_bar { padding: 14px 8px; margin-bottom: 10px; }
+    .o_ev2_click { cursor: pointer; }
+
+    // ── Charts ─────────────────────────────────────────────────────────
+    .o_ev2_chart { position: relative; width: 100%; }
+    .o_ev2_chart_lg { height: 280px; }
+    .o_ev2_chart_md { height: 220px; }
+    .o_ev2_chart_sm { height: 150px; }
+    .o_ev2_legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 16px;
+        font-size: 12px;
+        color: $ev2-ink-2;
+        margin-bottom: 8px;
+        strong { color: $ev2-ink; margin-left: 2px; }
+    }
+    .o_ev2_legend_item { display: inline-flex; align-items: center; gap: 6px; }
+    .o_ev2_swatch {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 3px;
+        flex: 0 0 auto;
+    }
+    .o_ev2_swatch_line { height: 3px; width: 14px; border-radius: 2px; }
+    .o_ev2_swatch_critical { background: $ev2-critical; }
+
+    // ── Segmented bars ─────────────────────────────────────────────────
+    .o_ev2_segbar {
+        display: flex;
+        gap: 2px;
+        overflow: hidden;
+        border-radius: 4px;
+        margin-bottom: 10px;
+    }
+    .o_ev2_segbar_tall { height: 30px; }
+    .o_ev2_segbar_thin { height: 8px; }
+    .o_ev2_seg {
+        min-width: 3px;
+        border: 0;
+        padding: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 11px;
+        font-weight: 600;
+        color: #ffffff;
+        cursor: pointer;
+        &:hover { filter: brightness(.92); }
+        .o_ev2_seg_dark { color: #0b0b0b; }
+    }
+    .o_ev2_segbar_thin .o_ev2_seg { cursor: default; }
+    .o_ev2_seg_paid { background: $ev2-good; }
+    .o_ev2_seg_partial { background: $ev2-warning; }
+    .o_ev2_seg_not_paid { background: $ev2-none; }
+
+    // ── Lists, meters, tables ──────────────────────────────────────────
+    .o_ev2_list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        li {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 6px 4px;
+            font-size: 13px;
+            border-bottom: 1px solid $ev2-hairline;
+            &:last-child { border-bottom: 0; }
+            &:hover { background: $ev2-track; }
+        }
+    }
+    .o_ev2_list_name { flex: 1 1 auto; min-width: 0; }
+    .o_ev2_list_meta { color: $ev2-ink-2; font-size: 12px; }
+    .o_ev2_list_val { min-width: 80px; text-align: right; font-variant-numeric: tabular-nums; }
+
+    .o_ev2_meters {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        li {
+            display: grid;
+            grid-template-columns: minmax(90px, 34%) 1fr 56px;
+            align-items: center;
+            gap: 10px;
+            padding: 5px 4px;
+            font-size: 13px;
+            border-radius: 4px;
+            &:hover { background: $ev2-track; }
+        }
+    }
+    .o_ev2_meter_name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .o_ev2_meter_track, .o_ev2_inline_bar {
+        height: 8px;
+        background: $ev2-track;
+        border-radius: 4px;
+        overflow: hidden;
+    }
+    .o_ev2_meter_fill {
+        display: block;
+        height: 100%;
+        background: $ev2-blue;
+        border-radius: 0 4px 4px 0;
+    }
+    .o_ev2_meter_val { text-align: right; font-variant-numeric: tabular-nums; }
+
+    .o_ev2_table_wrap { max-height: 300px; overflow: auto; }
+    .o_ev2_table {
+        width: 100%;
+        font-size: 13px;
+        border-collapse: collapse;
+        table-layout: auto;
+        th {
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: .04em;
+            color: $ev2-ink-2;
+            font-weight: 600;
+            padding: 6px 8px;
+            border-bottom: 1px solid $ev2-hairline;
+            white-space: nowrap;
+        }
+        td {
+            padding: 7px 8px;
+            border-bottom: 1px solid $ev2-hairline;
+            font-variant-numeric: tabular-nums;
+        }
+        tr:last-child td { border-bottom: 0; }
+        tbody tr.o_ev2_click:hover td { background: $ev2-track; }
+        a { color: $ev2-blue-hover; font-weight: 600; }
+    }
+    .o_ev2_trunc { max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .o_ev2_bar_col {
+        width: 36%;
+        white-space: nowrap;
+        .o_ev2_inline_bar { display: inline-block; width: calc(100% - 84px); vertical-align: middle; margin-right: 8px; }
+        strong { font-size: 12px; display: inline-block; min-width: 70px; }
+    }
+    @include media-breakpoint-down(md) {
+        // wide tables scroll sideways inside their card instead of stretching it
+        .o_ev2_table { display: block; overflow-x: auto; white-space: nowrap; }
+        .o_ev2_bar_col { min-width: 170px; }
+        .o_ev2_trunc { max-width: 160px; }
+    }
+
+    // ── Mini tiles ─────────────────────────────────────────────────────
+    .o_ev2_minis {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+        gap: 8px;
+        margin-bottom: 4px;
+    }
+    .o_ev2_minis_3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .o_ev2_mini {
+        position: relative;
+        text-align: left;
+        border: 1px solid $ev2-hairline;
+        border-radius: 6px;
+        background: $o-view-background-color;
+        padding: 8px 10px;
+        display: flex;
+        flex-direction: column;
+        strong { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+        span:last-child { font-size: 11px; color: $ev2-ink-2; }
+        > .o_ev2_st { position: absolute; top: 7px; right: 8px; }
+    }
+    button.o_ev2_mini { cursor: pointer; &:hover { border-color: $ev2-none; background: $ev2-track; } }
+
+    // ── Status marks (always with an icon; the word sits beside them) ──
+    .o_ev2_st { font-size: 12px; display: inline-flex; align-items: center; gap: 3px; font-weight: 600; }
+    .o_ev2_st_good { color: $ev2-good; }
+    .o_ev2_st_warning { color: darken($ev2-warning, 8%); }
+    .o_ev2_st_critical { color: $ev2-critical; }
+    .o_ev2_st_none { color: $ev2-none; }
+
+    // ── Activity feed ──────────────────────────────────────────────────
+    .o_ev2_feed {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        max-height: 360px;
+        overflow-y: auto;
+        li {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 7px 4px;
+            border-bottom: 1px solid $ev2-hairline;
+            &:last-child { border-bottom: 0; }
+            &:hover { background: $ev2-track; }
+        }
+    }
+    .o_ev2_feed_icon {
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        background: $ev2-track;
+        color: $ev2-ink-2;
+        flex: 0 0 auto;
+    }
+    .o_ev2_feed_payment { color: $ev2-good-text; }
+    .o_ev2_feed_reversal { color: $ev2-critical; }
+    .o_ev2_feed_text {
+        flex: 1 1 auto;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        font-size: 13px;
+        small { color: $ev2-ink-2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    }
+    .o_ev2_feed_when { font-size: 11px; color: $ev2-ink-2; white-space: nowrap; }
+}

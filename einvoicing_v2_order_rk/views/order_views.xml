@@ -1,0 +1,239 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_v2_order_list" model="ir.ui.view">
+        <field name="name">einv.v2.order.list</field>
+        <field name="model">einv.v2.order</field>
+        <field name="arch" type="xml">
+            <list string="V2 Orders" create="0" edit="0" delete="0">
+                <field name="name"/>
+                <field name="kind" widget="badge"
+                       decoration-primary="kind == 'onboarding'" decoration-success="kind == 'renewal'"
+                       decoration-info="kind == 'pack'" decoration-warning="kind == 'upgrade'"
+                       decoration-muted="kind == 'migration'"/>
+                <field name="related_order_id" optional="show" string="Follows"/>
+                <field name="period_end" optional="hide"/>
+                <field name="order_date"/>
+                <field name="customer_name"/>
+                <field name="customer_trn" optional="hide"/>
+                <field name="status" widget="badge" decoration-muted="status == 'cancelled'"
+                       decoration-info="status == 'draft'" decoration-success="status in ('confirmed', 'completed')"/>
+                <field name="currency_id" column_invisible="True"/>
+                <field name="amount_total" sum="Total"/>
+                <field name="amount_invoiced" sum="Invoiced" optional="show"/>
+                <field name="amount_paid" sum="Paid" optional="show"/>
+                <field name="amount_due" sum="Due" optional="show"/>
+                <field name="invoice_status" widget="badge" decoration-success="invoice_status == 'invoiced'"
+                       decoration-warning="invoice_status == 'partial'"/>
+                <field name="payment_status" widget="badge" decoration-success="payment_status == 'paid'"
+                       decoration-warning="payment_status == 'partial'"/>
+                <field name="aml_review_state" string="AML" widget="badge" optional="show"
+                       decoration-info="aml_review_state == 'pending'" decoration-success="aml_review_state == 'accepted'"
+                       decoration-muted="aml_review_state == 'bypassed'"/>
+                <field name="last_synced_at" optional="hide"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_v2_order_form" model="ir.ui.view">
+        <field name="name">einv.v2.order.form</field>
+        <field name="model">einv.v2.order</field>
+        <field name="arch" type="xml">
+            <form string="V2 Order" create="0" edit="0" delete="0">
+                <header>
+                    <field name="status" widget="statusbar" statusbar_visible="draft,confirmed,completed"/>
+                </header>
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_open_gap_assessments" type="object" class="oe_stat_button"
+                                icon="fa-search" invisible="not gap_assessment_count">
+                            <field name="gap_assessment_count" widget="statinfo" string="Gap Assessments"/>
+                        </button>
+                        <button name="action_open_projects" type="object" class="oe_stat_button"
+                                icon="fa-plug" invisible="not project_count">
+                            <field name="project_count" widget="statinfo" string="Projects"/>
+                        </button>
+                    </div>
+                    <widget name="web_ribbon" title="Paid" bg_color="text-bg-success" invisible="payment_status != 'paid'"/>
+                    <widget name="web_ribbon" title="Cancelled" bg_color="text-bg-danger" invisible="status != 'cancelled'"/>
+                    <div class="oe_title">
+                        <label for="name"/>
+                        <h1><field name="name"/></h1>
+                        <field name="kind" widget="badge"
+                               decoration-primary="kind == 'onboarding'" decoration-success="kind == 'renewal'"
+                               decoration-info="kind == 'pack'" decoration-warning="kind == 'upgrade'"
+                               decoration-muted="kind == 'migration'"/>
+                    </div>
+                    <group>
+                        <group string="Customer">
+                            <field name="customer_name"/>
+                            <field name="partner_id" invisible="not partner_id"/>
+                            <field name="customer_ref"/>
+                            <field name="customer_trn"/>
+                            <field name="customer_peppol_id"/>
+                            <field name="customer_email" widget="email"/>
+                            <field name="customer_phone" widget="phone"/>
+                            <field name="customer_address"/>
+                        </group>
+                        <group string="Order">
+                            <field name="order_date"/>
+                            <field name="reference"/>
+                            <field name="external_id"/>
+                            <field name="currency_id"/>
+                            <field name="invoice_status"/>
+                            <field name="payment_status"/>
+                            <field name="aml_review_id" invisible="kind not in ('onboarding', 'migration')"/>
+                            <field name="aml_review_state"/>
+                            <field name="aml_case_state" invisible="not aml_case_state"/>
+                            <field name="received_at"/>
+                            <field name="last_synced_at"/>
+                        </group>
+                    </group>
+                    <group string="Subscription">
+                        <group>
+                            <field name="group_ref"/>
+                            <field name="subscription_ref"/>
+                            <field name="related_order_id" invisible="not related_order_id"/>
+                            <field name="related_order_ref" invisible="related_order_id or not related_order_ref"/>
+                        </group>
+                        <group>
+                            <field name="period_start"/>
+                            <field name="period_end"/>
+                            <field name="upgrade_entity" invisible="not upgrade_entity"/>
+                            <field name="upgrade_from_plan" invisible="not upgrade_from_plan"/>
+                            <field name="upgrade_to_plan" invisible="not upgrade_to_plan"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Lines" name="lines">
+                            <field name="line_ids">
+                                <list>
+                                    <field name="product_code"/>
+                                    <field name="product_id"/>
+                                    <field name="description"/>
+                                    <field name="quantity"/>
+                                    <field name="uom"/>
+                                    <field name="unit_price"/>
+                                    <field name="discount" optional="show"/>
+                                    <field name="tax_rate"/>
+                                    <field name="currency_id" column_invisible="True"/>
+                                    <field name="subtotal" sum="Untaxed"/>
+                                    <field name="tax_amount" sum="Tax"/>
+                                    <field name="total" sum="Total"/>
+                                </list>
+                            </field>
+                            <group class="oe_subtotal_footer">
+                                <field name="amount_untaxed"/>
+                                <field name="amount_tax"/>
+                                <field name="amount_total" class="oe_subtotal_footer_separator"/>
+                                <field name="amount_invoiced"/>
+                                <field name="amount_paid"/>
+                                <field name="amount_due" class="oe_subtotal_footer_separator"/>
+                            </group>
+                        </page>
+                        <page string="Invoices" name="invoices">
+                            <field name="invoice_ids">
+                                <list>
+                                    <field name="name"/>
+                                    <field name="invoice_date"/>
+                                    <field name="due_date"/>
+                                    <field name="status" widget="badge"/>
+                                    <field name="currency_id" column_invisible="True"/>
+                                    <field name="amount_total" sum="Total"/>
+                                    <field name="amount_paid" sum="Paid"/>
+                                    <field name="amount_due" sum="Due"/>
+                                    <field name="payment_state" widget="badge" decoration-success="payment_state == 'paid'"
+                                           decoration-warning="payment_state == 'partial'"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Payments" name="payments">
+                            <field name="payment_ids">
+                                <list>
+                                    <field name="payment_date"/>
+                                    <field name="invoice_id"/>
+                                    <field name="reference"/>
+                                    <field name="method"/>
+                                    <field name="currency_id" column_invisible="True"/>
+                                    <field name="amount" sum="Total"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Follow-on Orders" name="follow_on" invisible="not follow_on_order_ids">
+                            <field name="follow_on_order_ids">
+                                <list>
+                                    <field name="name"/>
+                                    <field name="kind" widget="badge"/>
+                                    <field name="order_date"/>
+                                    <field name="period_start"/>
+                                    <field name="period_end"/>
+                                    <field name="currency_id" column_invisible="True"/>
+                                    <field name="amount_total" sum="Total"/>
+                                    <field name="payment_status" widget="badge"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Notes" name="notes">
+                            <field name="notes"/>
+                        </page>
+                        <page string="Last Payload" name="payload" groups="einvoicing_v2_order_rk.group_admin">
+                            <field name="raw_payload"/>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_v2_order_search" model="ir.ui.view">
+        <field name="name">einv.v2.order.search</field>
+        <field name="model">einv.v2.order</field>
+        <field name="arch" type="xml">
+            <search string="V2 Orders">
+                <field name="name"/>
+                <field name="customer_name"/>
+                <field name="customer_trn"/>
+                <field name="customer_peppol_id"/>
+                <field name="reference"/>
+                <field name="line_ids" string="Product" filter_domain="[('line_ids.product_id', 'ilike', self)]"/>
+                <field name="group_ref"/>
+                <field name="subscription_ref"/>
+                <filter string="Onboarding" name="kind_onboarding" domain="[('kind', '=', 'onboarding')]"/>
+                <filter string="Renewals" name="kind_renewal" domain="[('kind', '=', 'renewal')]"/>
+                <filter string="Add-on Packs" name="kind_pack" domain="[('kind', '=', 'pack')]"/>
+                <filter string="Upgrades" name="kind_upgrade" domain="[('kind', '=', 'upgrade')]"/>
+                <filter string="Migrations" name="kind_migration" domain="[('kind', '=', 'migration')]"/>
+                <separator/>
+                <filter string="Not Invoiced" name="not_invoiced" domain="[('invoice_status', '=', 'not_invoiced')]"/>
+                <filter string="Partially Invoiced" name="partial_invoiced" domain="[('invoice_status', '=', 'partial')]"/>
+                <filter string="Fully Invoiced" name="invoiced" domain="[('invoice_status', '=', 'invoiced')]"/>
+                <separator/>
+                <filter string="Not Paid" name="not_paid" domain="[('payment_status', '=', 'not_paid')]"/>
+                <filter string="Partially Paid" name="partial_paid" domain="[('payment_status', '=', 'partial')]"/>
+                <filter string="Paid" name="paid" domain="[('payment_status', '=', 'paid')]"/>
+                <separator/>
+                <filter string="Cancelled" name="cancelled" domain="[('status', '=', 'cancelled')]"/>
+                <filter string="Order Date" name="order_date" date="order_date"/>
+                <group expand="0" string="Group By">
+                    <filter string="Kind" name="group_kind" context="{'group_by': 'kind'}"/>
+                    <filter string="Customer" name="group_customer" context="{'group_by': 'customer_name'}"/>
+                    <filter string="Group" name="group_group" context="{'group_by': 'group_ref'}"/>
+                    <filter string="Status" name="group_status" context="{'group_by': 'status'}"/>
+                    <filter string="Payment Status" name="group_payment" context="{'group_by': 'payment_status'}"/>
+                    <filter string="Order Month" name="group_month" context="{'group_by': 'order_date:month'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_v2_orders" model="ir.actions.act_window">
+        <field name="name">V2 Orders</field>
+        <field name="res_model">einv.v2.order</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_v2_order_search"/>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">No V2 orders yet</p>
+            <p>Orders arrive from the eInvoicing middleware through the API and are read-only here.</p>
+        </field>
+    </record>
+</odoo>

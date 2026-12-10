@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="module_category_einv_v2" model="ir.module.category">
+        <field name="name">Einvoicing V2 Order</field>
+        <field name="sequence">61</field>
+    </record>
+
+    <!-- Everything here is written by the middleware API only; both roles
+         read. The Administrator also sees the API token and the call log. -->
+    <record id="group_user" model="res.groups">
+        <field name="name">User</field>
+        <field name="category_id" ref="module_category_einv_v2"/>
+        <field name="comment">Reads V2 orders, invoices, payments and products.</field>
+    </record>
+    <record id="group_admin" model="res.groups">
+        <field name="name">Administrator</field>
+        <field name="category_id" ref="module_category_einv_v2"/>
+        <field name="implied_ids" eval="[(4, ref('group_user'))]"/>
+        <field name="comment">Also sees the API token, can regenerate it, and reads the API log.</field>
+    </record>
+</odoo>

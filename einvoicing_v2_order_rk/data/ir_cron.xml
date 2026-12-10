@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="cron_purge_api_log" model="ir.cron">
+        <field name="name">Einvoicing V2 Order: purge API log older than 90 days</field>
+        <field name="model_id" ref="model_einv_v2_api_log"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_purge()</field>
+        <field name="interval_number">1</field>
+        <field name="interval_type">days</field>
+        <field name="active" eval="True"/>
+    </record>
+</odoo>
