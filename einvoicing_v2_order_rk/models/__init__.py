@@ -10,3 +10,4 @@ from . import api_delivery
 from . import api_settings
 from . import notify_config
 from . import dashboard
+from . import accounting

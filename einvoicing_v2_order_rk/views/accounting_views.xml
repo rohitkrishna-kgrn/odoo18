@@ -1,0 +1,282 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Configuration > Accounting -->
+    <record id="view_v2_accounting_config_form" model="ir.ui.view">
+        <field name="name">einv.v2.accounting.config.form</field>
+        <field name="model">einv.v2.accounting.config</field>
+        <field name="arch" type="xml">
+            <form string="Accounting" create="0" delete="0">
+                <header>
+                    <button name="action_sync_now" type="object" string="Sync Now" class="btn-primary"
+                            invisible="not sync_enabled"/>
+                </header>
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_open_invoice_pending" type="object" class="oe_stat_button"
+                                icon="fa-hourglass-half" invisible="not invoice_pending_count">
+                            <field name="invoice_pending_count" widget="statinfo" string="Invoices waiting"/>
+                        </button>
+                        <button name="action_open_invoice_errors" type="object" class="oe_stat_button text-danger"
+                                icon="fa-exclamation-triangle" invisible="not invoice_error_count">
+                            <field name="invoice_error_count" widget="statinfo" string="Invoice errors"/>
+                        </button>
+                        <button name="action_open_payment_pending" type="object" class="oe_stat_button"
+                                icon="fa-hourglass-half" invisible="not payment_pending_count">
+                            <field name="payment_pending_count" widget="statinfo" string="Payments waiting"/>
+                        </button>
+                        <button name="action_open_payment_errors" type="object" class="oe_stat_button text-danger"
+                                icon="fa-exclamation-triangle" invisible="not payment_error_count">
+                            <field name="payment_error_count" widget="statinfo" string="Payment errors"/>
+                        </button>
+                    </div>
+                    <div class="oe_title"><h1>Post to Accounting</h1></div>
+                    <p class="text-muted">
+                        Every V2 invoice is posted as a customer invoice in the journal below, under the platform's
+                        own invoice number. Every V2 payment is posted as a customer payment in the bank journal
+                        chosen for its method and matched with the invoice. A reversal is posted as a customer
+                        refund. Anything that cannot be posted waits here and is retried every 10 minutes.
+                    </p>
+                    <div class="alert alert-warning" role="alert" invisible="not payment_pending_count">
+                        <i class="fa fa-info-circle me-1"/>
+                        <field name="payment_pending_count" class="d-inline"/> payment(s) are waiting. Usually a
+                        method below has no bank journal yet. Choose one, then press <strong>Sync Now</strong>.
+                    </div>
+                    <group>
+                        <group string="Invoices">
+                            <field name="sync_enabled" widget="boolean_toggle"/>
+                            <field name="journal_id" required="1" options="{'no_create': True}"/>
+                            <field name="company_id"/>
+                            <field name="income_account_id" options="{'no_create': True}"/>
+                            <field name="ar_responsible_ids" widget="many2many_tags_avatar"
+                                   options="{'no_create': True}"/>
+                        </group>
+                        <group string="Tax Mapping">
+                            <field name="tax_map_ids" nolabel="1" colspan="2">
+                                <list editable="bottom">
+                                    <field name="rate"/>
+                                    <field name="tax_id" options="{'no_create': True}"
+                                           domain="[('type_tax_use', '=', 'sale'), ('company_id', '=', parent.company_id)]"/>
+                                </list>
+                            </field>
+                        </group>
+                    </group>
+                    <separator string="Payment Journals"/>
+                    <p class="text-muted">
+                        One row per payment method the platform sends (new methods are added here automatically).
+                        Pick the bank or cash journal each one is paid into. Methods without a journal use the
+                        default; with neither, their payments wait.
+                    </p>
+                    <field name="payment_journal_ids">
+                        <list editable="bottom">
+                            <field name="method"/>
+                            <field name="journal_id" options="{'no_create': True}"
+                                   domain="[('type', 'in', ('bank', 'cash')), ('company_id', '=', parent.company_id)]"/>
+                            <field name="payment_count"/>
+                        </list>
+                    </field>
+                    <group>
+                        <group>
+                            <field name="default_payment_journal_id" options="{'no_create': True}"
+                                   domain="[('type', 'in', ('bank', 'cash')), ('company_id', '=', company_id)]"/>
+                        </group>
+                    </group>
+                    <field name="invoice_synced_count" invisible="1"/>
+                    <field name="payment_synced_count" invisible="1"/>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_v2_accounting_config" model="ir.actions.act_window">
+        <field name="name">Accounting</field>
+        <field name="res_model">einv.v2.accounting.config</field>
+        <field name="view_mode">form</field>
+        <field name="res_id" ref="accounting_config_main"/>
+        <field name="target">current</field>
+    </record>
+
+    <!-- V2 invoice: where it stands in Accounting -->
+    <record id="view_v2_invoice_form_accounting" model="ir.ui.view">
+        <field name="name">einv.v2.invoice.form.accounting</field>
+        <field name="model">einv.v2.invoice</field>
+        <field name="inherit_id" ref="view_v2_invoice_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <button name="action_sync_accounting" type="object" string="Retry Accounting Sync"
+                        groups="einvoicing_v2_order_rk.group_admin"
+                        invisible="accounting_state not in ('pending', 'error')"/>
+            </xpath>
+            <xpath expr="//sheet/div[hasclass('oe_title')]" position="before">
+                <div class="oe_button_box" name="button_box">
+                    <button name="action_open_account_move" type="object" class="oe_stat_button"
+                            icon="fa-book" invisible="not account_move_name" groups="account.group_account_invoice">
+                        <div class="o_stat_info">
+                            <span class="o_stat_text">Accounting</span>
+                            <span class="o_stat_value"><field name="account_move_name"/></span>
+                        </div>
+                    </button>
+                </div>
+            </xpath>
+            <xpath expr="//sheet/div[hasclass('oe_title')]" position="before">
+                <div class="alert alert-danger" role="alert" invisible="accounting_state != 'error'">
+                    <strong>Not posted to Accounting:</strong> <field name="accounting_note" class="d-inline"/>
+                </div>
+                <div class="alert alert-info" role="alert"
+                     invisible="accounting_state not in ('pending', 'skipped') or not accounting_note">
+                    <field name="accounting_note" class="d-inline"/>
+                </div>
+            </xpath>
+            <xpath expr="//field[@name='last_synced_at']" position="after">
+                <field name="accounting_state" widget="badge"
+                       decoration-success="accounting_state == 'synced'"
+                       decoration-danger="accounting_state == 'error'"
+                       decoration-warning="accounting_state == 'pending'"/>
+                <field name="accounting_synced_at" invisible="not accounting_synced_at"/>
+                <field name="account_move_name" invisible="not account_move_name"/>
+                <field name="accounting_payment_state" invisible="not account_move_name"/>
+                <field name="account_credit_note_name" invisible="not account_credit_note_name"/>
+            </xpath>
+            <xpath expr="//field[@name='payment_ids']/list/field[@name='amount']" position="after">
+                <field name="accounting_state" widget="badge" optional="show"
+                       decoration-success="accounting_state == 'synced'"
+                       decoration-danger="accounting_state == 'error'"
+                       decoration-warning="accounting_state == 'pending'"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_v2_invoice_list_accounting" model="ir.ui.view">
+        <field name="name">einv.v2.invoice.list.accounting</field>
+        <field name="model">einv.v2.invoice</field>
+        <field name="inherit_id" ref="view_v2_invoice_list"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='paid_date']" position="after">
+                <field name="accounting_state" widget="badge" optional="show"
+                       decoration-success="accounting_state == 'synced'"
+                       decoration-danger="accounting_state == 'error'"
+                       decoration-warning="accounting_state == 'pending'"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_v2_invoice_search_accounting" model="ir.ui.view">
+        <field name="name">einv.v2.invoice.search.accounting</field>
+        <field name="model">einv.v2.invoice</field>
+        <field name="inherit_id" ref="view_v2_invoice_search"/>
+        <field name="arch" type="xml">
+            <xpath expr="//filter[@name='cancelled']" position="after">
+                <separator/>
+                <filter string="In Accounting" name="acc_synced" domain="[('accounting_state', '=', 'synced')]"/>
+                <filter string="Waiting for Accounting" name="acc_pending" domain="[('accounting_state', '=', 'pending')]"/>
+                <filter string="Accounting Error" name="acc_error" domain="[('accounting_state', '=', 'error')]"/>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- V2 payment -->
+    <record id="view_v2_payment_form_accounting" model="ir.ui.view">
+        <field name="name">einv.v2.payment.form.accounting</field>
+        <field name="model">einv.v2.payment</field>
+        <field name="inherit_id" ref="view_v2_payment_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet" position="before">
+                <header>
+                    <button name="action_sync_accounting" type="object" string="Retry Accounting Sync"
+                            groups="einvoicing_v2_order_rk.group_admin"
+                            invisible="accounting_state not in ('pending', 'error')"/>
+                    <button name="action_open_account_payment" type="object" string="Open in Accounting"
+                            invisible="not account_payment_name" groups="account.group_account_invoice"/>
+                </header>
+            </xpath>
+            <xpath expr="//sheet/group" position="before">
+                <div class="alert alert-danger" role="alert" invisible="accounting_state != 'error'">
+                    <strong>Not posted to Accounting:</strong> <field name="accounting_note" class="d-inline"/>
+                </div>
+                <div class="alert alert-warning" role="alert"
+                     invisible="accounting_state != 'pending' or not accounting_note">
+                    <field name="accounting_note" class="d-inline"/>
+                </div>
+            </xpath>
+            <xpath expr="//field[@name='received_at']" position="after">
+                <field name="accounting_state" widget="badge"
+                       decoration-success="accounting_state == 'synced'"
+                       decoration-danger="accounting_state == 'error'"
+                       decoration-warning="accounting_state == 'pending'"/>
+                <field name="account_payment_name" invisible="not account_payment_name"/>
+                <field name="accounting_journal_name" invisible="not account_payment_name"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_v2_payment_list_accounting" model="ir.ui.view">
+        <field name="name">einv.v2.payment.list.accounting</field>
+        <field name="model">einv.v2.payment</field>
+        <field name="inherit_id" ref="view_v2_payment_list"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='amount']" position="after">
+                <field name="accounting_state" widget="badge" optional="show"
+                       decoration-success="accounting_state == 'synced'"
+                       decoration-danger="accounting_state == 'error'"
+                       decoration-warning="accounting_state == 'pending'"/>
+                <field name="accounting_journal_name" optional="hide"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_v2_payment_search_accounting" model="ir.ui.view">
+        <field name="name">einv.v2.payment.search.accounting</field>
+        <field name="model">einv.v2.payment</field>
+        <field name="inherit_id" ref="view_v2_payment_search"/>
+        <field name="arch" type="xml">
+            <xpath expr="//filter[@name='reversed']" position="after">
+                <separator/>
+                <filter string="In Accounting" name="acc_synced" domain="[('accounting_state', '=', 'synced')]"/>
+                <filter string="Waiting for Accounting" name="acc_pending" domain="[('accounting_state', '=', 'pending')]"/>
+                <filter string="Accounting Error" name="acc_error" domain="[('accounting_state', '=', 'error')]"/>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Accounting documents: say where they came from -->
+    <record id="view_move_form_einv_v2" model="ir.ui.view">
+        <field name="name">account.move.form.einv.v2</field>
+        <field name="model">account.move</field>
+        <field name="inherit_id" ref="account.view_move_form"/>
+        <field name="priority">90</field>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet" position="before">
+                <div class="alert alert-info mb-0" role="alert" invisible="not einv_v2_source">
+                    <i class="fa fa-cloud-download me-1"/>
+                    Posted from the eInvoicing V2 platform (<field name="einv_v2_source" class="d-inline"/>).
+                    The platform issued this document and keeps it in sync; it is not pushed to the
+                    eInvoicing platform again.
+                </div>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_account_payment_form_einv_v2" model="ir.ui.view">
+        <field name="name">account.payment.form.einv.v2</field>
+        <field name="model">account.payment</field>
+        <field name="inherit_id" ref="account.view_account_payment_form"/>
+        <field name="priority">90</field>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet" position="before">
+                <div class="alert alert-info mb-0" role="alert" invisible="not einv_v2_source">
+                    <i class="fa fa-cloud-download me-1"/>
+                    Posted from the eInvoicing V2 platform (<field name="einv_v2_source" class="d-inline"/>).
+                </div>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="cron_sync_accounting" model="ir.cron">
+        <field name="name">Einvoicing V2 Order: post invoices and payments to Accounting</field>
+        <field name="model_id" ref="model_einv_v2_invoice"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_sync_accounting()</field>
+        <field name="interval_number">10</field>
+        <field name="interval_type">minutes</field>
+        <field name="active" eval="True"/>
+    </record>
+</odoo>

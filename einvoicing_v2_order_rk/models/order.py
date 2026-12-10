@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-from odoo import api, fields, models
+from odoo import _, api, fields, models
 
 ORDER_STATUS = [
     ("draft", "Draft"),
@@ -140,6 +140,68 @@ class EinvV2Order(models.Model):
         return {"type": "ir.actions.act_window", "name": title, "res_model": model,
                 "view_mode": "list,form", "domain": [("order_id", "=", self.id)],
                 "context": {"create": False}}
+
+    # ------------------------------------------------------------ customer
+    def _v2_matching_partner(self):
+        """The existing customer, verified by email (case and spaces ignored).
+        Only when the order carries no email does an exact TRN match count.
+        A matched person is resolved to their company. Returns (partner, how)."""
+        self.ensure_one()
+        Partner = self.env["res.partner"].sudo()
+        email = (self.customer_email or "").strip()
+        if email:
+            domain = [("email", "=ilike", email)]
+        elif (self.customer_trn or "").strip():
+            domain = [("vat", "=ilike", self.customer_trn.strip())]
+        else:
+            return Partner, False
+        # Our own companies (and their staff, whose contacts roll up to them)
+        # are never the customer: a test order placed with a KGRN address
+        # must not invoice KGRN.
+        own = self.env["res.company"].sudo().search([]).partner_id
+        matches = Partner.search(domain, order="is_company desc, id asc").filtered(
+            lambda p: p.commercial_partner_id not in own)
+        if not matches:
+            return Partner, False
+        return matches[0].commercial_partner_id, "email" if email else "TRN"
+
+    def _v2_create_partner(self, occasion):
+        """A new company contact from the order's customer block. Created as
+        superuser, like the AML portal does, so the contact policy's UI guards
+        (create only from CRM / Services, mandatory address) do not apply.
+        `occasion` says why, for the contact's notes."""
+        self.ensure_one()
+        lines = [l.strip() for l in (self.customer_address or "").splitlines() if l.strip()]
+        company = self.env.company
+        return self.env["res.partner"].sudo().create({
+            "name": self.customer_name or self.customer_email or self.name,
+            "is_company": True,
+            "company_type": "company",
+            "email": (self.customer_email or "").strip() or False,
+            "phone": self.customer_phone or False,
+            "vat": self.customer_trn or False,
+            "street": lines[0] if lines else False,
+            "street2": ", ".join(lines[1:]) or False,
+            "country_id": company.country_id.id or False,
+            "customer_rank": 1,
+            "comment": _("Created from Einvoicing V2 order %(order)s %(occasion)s. Peppol ID: %(peppol)s",
+                         order=self.name, occasion=occasion, peppol=self.customer_peppol_id or "-"),
+        })
+
+    def _v2_get_partner(self, occasion):
+        """The order's customer contact: the one already linked, else the
+        verified existing contact, else a new one. Links it to the order."""
+        self.ensure_one()
+        own = self.env["res.company"].sudo().search([]).partner_id
+        if self.partner_id and self.partner_id.commercial_partner_id not in own:
+            return self.partner_id.commercial_partner_id
+        partner, matched_by = self._v2_matching_partner()
+        how = _("existing customer matched by %s") % matched_by if partner else _("new customer created")
+        partner = partner or self._v2_create_partner(occasion)
+        self.sudo().partner_id = partner
+        self.sudo().message_post(body=_("Customer contact linked %(occasion)s: %(partner)s (%(how)s).",
+                                        occasion=occasion, partner=partner.display_name, how=how))
+        return partner
 
     @api.depends("line_ids.subtotal", "line_ids.tax_amount", "line_ids.total")
     def _compute_amounts(self):

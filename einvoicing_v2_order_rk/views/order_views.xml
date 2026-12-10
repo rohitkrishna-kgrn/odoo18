@@ -143,6 +143,10 @@
                                     <field name="amount_due" sum="Due"/>
                                     <field name="payment_state" widget="badge" decoration-success="payment_state == 'paid'"
                                            decoration-warning="payment_state == 'partial'"/>
+                                    <field name="accounting_state" widget="badge" optional="show"
+                                           decoration-success="accounting_state == 'synced'"
+                                           decoration-danger="accounting_state == 'error'"
+                                           decoration-warning="accounting_state == 'pending'"/>
                                 </list>
                             </field>
                         </page>
@@ -155,6 +159,10 @@
                                     <field name="method"/>
                                     <field name="currency_id" column_invisible="True"/>
                                     <field name="amount" sum="Total"/>
+                                    <field name="accounting_state" widget="badge" optional="show"
+                                           decoration-success="accounting_state == 'synced'"
+                                           decoration-danger="accounting_state == 'error'"
+                                           decoration-warning="accounting_state == 'pending'"/>
                                 </list>
                             </field>
                         </page>

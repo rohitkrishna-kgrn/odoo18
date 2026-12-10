@@ -18,3 +18,9 @@ access_v2_project_user,v2.project.user,model_einv_v2_project,group_user,1,1,0,0
 access_v2_project_admin,v2.project.admin,model_einv_v2_project,group_admin,1,1,0,1
 access_v2_notify_config_user,v2.notify.config.user,model_einv_v2_notify_config,group_user,1,0,0,0
 access_v2_notify_config_admin,v2.notify.config.admin,model_einv_v2_notify_config,group_admin,1,1,0,0
+access_v2_accounting_config_user,v2.accounting.config.user,model_einv_v2_accounting_config,group_user,1,0,0,0
+access_v2_accounting_config_admin,v2.accounting.config.admin,model_einv_v2_accounting_config,group_admin,1,1,0,0
+access_v2_accounting_tax_user,v2.accounting.tax.user,model_einv_v2_accounting_tax,group_user,1,0,0,0
+access_v2_accounting_tax_admin,v2.accounting.tax.admin,model_einv_v2_accounting_tax,group_admin,1,1,1,1
+access_v2_payment_journal_user,v2.payment.journal.user,model_einv_v2_payment_journal,group_user,1,0,0,0
+access_v2_payment_journal_admin,v2.payment.journal.admin,model_einv_v2_payment_journal,group_admin,1,1,1,1

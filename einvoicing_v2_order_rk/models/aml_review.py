@@ -92,45 +92,11 @@ class EinvV2AmlRequest(models.Model):
 
     # ----------------------------------------------------------- accept
     def _matching_partner(self):
-        """The existing customer, verified by email (case and spaces ignored).
-        Only when the order carries no email does an exact TRN match count.
-        A matched person is resolved to their company."""
-        order = self.order_id
-        Partner = self.env["res.partner"].sudo()
-        email = (order.customer_email or "").strip()
-        if email:
-            domain = [("email", "=ilike", email)]
-        elif (order.customer_trn or "").strip():
-            domain = [("vat", "=ilike", order.customer_trn.strip())]
-        else:
-            return Partner, False
-        matches = Partner.search(domain, order="is_company desc, id asc")
-        if not matches:
-            return Partner, False
-        return matches[0].commercial_partner_id, "email" if email else "TRN"
+        return self.order_id._v2_matching_partner()
 
     def _create_partner(self):
-        """A new company contact from the V2 order's customer block. Created as
-        superuser, like the AML portal does, so the contact policy's UI guards
-        (create only from CRM / Services, mandatory address) do not apply."""
-        order = self.order_id
-        lines = [l.strip() for l in (order.customer_address or "").splitlines() if l.strip()]
-        company = self.env.company
-        return self.env["res.partner"].sudo().create({
-            "name": order.customer_name or order.customer_email or order.name,
-            "is_company": True,
-            "company_type": "company",
-            "email": (order.customer_email or "").strip() or False,
-            "phone": order.customer_phone or False,
-            "vat": order.customer_trn or False,
-            "street": lines[0] if lines else False,
-            "street2": ", ".join(lines[1:]) or False,
-            "country_id": company.country_id.id or False,
-            "customer_rank": 1,
-            "comment": _("Created from Einvoicing V2 order %(order)s on AML acceptance (AML Request %(ref)s). "
-                         "Peppol ID: %(peppol)s", order=order.name, ref=self.name,
-                         peppol=order.customer_peppol_id or "-"),
-        })
+        return self.order_id._v2_create_partner(
+            _("on AML acceptance (AML Request %s)") % self.name)
 
     def _resolve_partner(self):
         """Return (partner, how): the verified existing customer, or a new one."""

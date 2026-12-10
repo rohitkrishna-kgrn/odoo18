@@ -342,6 +342,33 @@ Returns one product. Unknown code: `404`.
 
 You never send these. They follow from the invoices and payments.
 
+### 5.1 Accounting (since 1.6.0)
+
+Odoo posts every invoice to its Accounting as a customer invoice **under your
+invoice number** (`KX-2026-000016` stays `KX-2026-000016`), with the order's
+lines and VAT, and every payment as a customer payment matched with it. A
+reversal is posted as a customer refund; a `cancelled` invoice gets a credit
+note. Odoo never sends these invoices back to the eInvoicing platform.
+
+Invoice and payment objects in every response carry:
+
+```json
+"accounting": {"state": "synced", "document": "KX-2026-000016", "note": null}
+```
+
+| `state` | Meaning |
+|---|---|
+| `synced` | Posted in Accounting (`document` = the Odoo number) |
+| `pending` | Waiting, e.g. no bank journal is set yet for that payment `method`; `note` says why |
+| `error` | Accounting refused it (e.g. a VAT rate nobody mapped); `note` says why |
+| `skipped` | Not posted: a `draft` invoice, or one cancelled before it was posted |
+
+This never changes the HTTP status: the call succeeds as soon as Odoo has
+stored your data, and Odoo retries anything pending or in error every
+10 minutes. Keep sending `method` on payments (`stripe`, `bank_transfer`, …);
+each method is mapped to a bank journal in Odoo. If you resend an invoice
+with different amounts or lines, Odoo re-posts it under the same number.
+
 ---
 
 ## 6. Recommended connector flow

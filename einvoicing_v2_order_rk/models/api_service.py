@@ -340,6 +340,11 @@ class EinvV2Api(models.AbstractModel):
             raise ApiError(400, "'payments' must be a list")
         payment_results = [self._register_payment(invoice, p, "payments[%d]" % i)
                            for i, p in enumerate(payments)]
+        # Posting to Accounting never fails the call: a problem stays on the
+        # invoice (accounting.state = error) and the cron retries it.
+        invoice._v2_sync_accounting()
+        payment_results = [dict(r, accounting=self._accounting_dict(invoice.payment_ids.filtered(
+            lambda p, r=r: p.id == r.get("id")))) if r.get("id") else r for r in payment_results]
         return {"created": created, "invoice": self._invoice_dict(invoice),
                 "payments": payment_results, "order": self._order_summary(order)}
 
@@ -417,6 +422,7 @@ class EinvV2Api(models.AbstractModel):
             "reversal_of_id": original.id,
             "raw_payload": payload,
         })
+        reversal._v2_sync_accounting()
         return {"reversal": dict(self._payment_dict(reversal), created=True, duplicate=False),
                 "invoice": self._invoice_dict(invoice), "order": self._order_summary(invoice.order_id)}
 
@@ -431,6 +437,10 @@ class EinvV2Api(models.AbstractModel):
         if not invoice:
             raise ApiError(404, "Invoice '%s' not found" % number, {"invoice_number": number})
         result = self._register_payment(invoice, payload)
+        if result.get("created"):
+            invoice.payment_ids.filtered(lambda p: p.id == result["id"])._v2_sync_accounting()
+            result = dict(result, **self._payment_dict(invoice.payment_ids.filtered(
+                lambda p: p.id == result["id"])))
         return {"payment": result, "invoice": self._invoice_dict(invoice),
                 "order": self._order_summary(invoice.order_id)}
 
@@ -470,7 +480,18 @@ class EinvV2Api(models.AbstractModel):
         return {"id": pay.id, "invoice_number": pay.invoice_id.name, "reference": pay.reference or None,
                 "payment_date": self._iso(pay.payment_date), "amount": pay.amount, "method": pay.method or None,
                 "is_reversal": pay.is_reversal, "reverses": pay.reversal_of_id.reference or None,
-                "reversed": pay.reversed}
+                "reversed": pay.reversed, "accounting": self._accounting_dict(pay)}
+
+    @staticmethod
+    def _accounting_dict(rec):
+        """Where the record stands in Accounting: state (pending / synced /
+        error / skipped), the Odoo document number, and the reason when it is
+        not posted."""
+        if not rec:
+            return None
+        doc = rec.account_move_id if rec._name == "einv.v2.invoice" else rec.account_payment_id
+        return {"state": rec.accounting_state, "document": doc.name or None,
+                "note": rec.accounting_note or None}
 
     def _invoice_dict(self, inv):
         return {
@@ -480,6 +501,7 @@ class EinvV2Api(models.AbstractModel):
             "amount_untaxed": inv.amount_untaxed, "amount_tax": inv.amount_tax,
             "amount_total": inv.amount_total, "amount_paid": inv.amount_paid, "amount_due": inv.amount_due,
             "payment_state": inv.payment_state, "paid_date": self._iso(inv.paid_date),
+            "accounting": self._accounting_dict(inv),
             "payments": [self._payment_dict(p) for p in inv.payment_ids],
         }
 

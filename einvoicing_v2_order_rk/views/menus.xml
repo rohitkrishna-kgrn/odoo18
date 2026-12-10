@@ -21,6 +21,8 @@
               action="action_v2_api_log" sequence="20" groups="group_admin"/>
     <menuitem id="menu_v2_notify_config" name="Notifications" parent="menu_v2_config"
               action="action_v2_notify_config" sequence="25" groups="group_admin"/>
+    <menuitem id="menu_v2_accounting_config" name="Accounting" parent="menu_v2_config"
+              action="action_v2_accounting_config" sequence="27" groups="group_admin"/>
     <menuitem id="menu_v2_delivery_stages" name="Delivery Stages" parent="menu_v2_config"
               action="action_v2_delivery_stages" sequence="30" groups="group_admin"/>
 </odoo>
