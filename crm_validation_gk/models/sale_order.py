@@ -3,6 +3,13 @@ from odoo.exceptions import UserError
 from odoo.tools import format_date
 
 
+def description_key(text):
+    """Comparison key of a line description: case, spaces and line breaks
+    ignored. Everything else counts, so another reference number, amount or
+    company name makes it a different description."""
+    return ''.join((text or '').casefold().split())
+
+
 class SaleOrder(models.Model):
     _inherit = 'sale.order'
 
@@ -58,7 +65,14 @@ class SaleOrder(models.Model):
             and line.engagement_start and line.engagement_end)
 
     def _find_duplicate_proposal_lines(self):
-        """Lines of earlier proposals for the same customer and service.
+        """Lines of earlier proposals for the same customer, service and
+        description.
+
+        The same service can be sold to one customer several times for
+        different jobs (e.g. one commission per licence), told apart only by
+        the line's description. So a line with another description is not a
+        duplicate. A description nobody edited is the product's own text,
+        which is the same on both lines and still blocks.
 
         Only earlier quotations that are still open and not yet approved
         (Draft or To Approve) count. Once a proposal is approved - or
@@ -84,7 +98,8 @@ class SaleOrder(models.Model):
             return duplicates
         today = fields.Date.context_today(self)
         for line in self._proposal_service_lines():
-            duplicates |= Line.search([
+            description = description_key(line.name)
+            candidates = Line.search([
                 ('order_id', '<', self.id),
                 ('order_id.state', 'in', ('draft', 'sent')),
                 ('order_id.approval_state', '!=', 'approved'),
@@ -96,6 +111,8 @@ class SaleOrder(models.Model):
                      ('engagement_end', '>=', line.engagement_start),
                 ('engagement_end', '>=', today),
             ])
+            duplicates |= candidates.filtered(
+                lambda other: description_key(other.name) == description)
         return duplicates
 
     def _check_duplicate_proposal(self, blocked):
@@ -122,7 +139,7 @@ class SaleOrder(models.Model):
             ))
         raise UserError(_(
             "Duplicate proposal: %(customer)s already has a proposal for the same "
-            "service. %(blocked)s.\n\n%(rows)s",
+            "service with the same description. %(blocked)s.\n\n%(rows)s",
             customer=self.partner_id.commercial_partner_id.display_name,
             blocked=blocked,
             rows="\n".join(rows),

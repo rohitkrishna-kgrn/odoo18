@@ -300,3 +300,50 @@ class TestDuplicateProposal(TransactionCase):
         with self.assertRaises(UserError) as caught:
             self._download(order)
         self.assertNotIn('Cancel the existing proposal', str(caught.exception))
+
+    # ── A different description is a different job ─────────────────────────
+    def _described_vals(self, description):
+        command = self._line_cmd(self.service, self.start, self.end)
+        command[2]['name'] = description
+        return self._create_vals(
+            self.customer, [command], einvoicing_service=True)
+
+    def test_different_description_is_allowed(self):
+        self.existing.order_line.name = 'Commission - REF-001, 10% of 5000'
+        order = self._create(self._described_vals('Commission - REF-002, 10% of 9000'))
+        self.assertFalse(order._find_duplicate_proposal_lines())
+        result, render = self._download(order)
+        render.assert_called_once()
+        self._submit(order)
+        self.assertEqual(order.approval_state, 'to_approve')
+
+    def test_description_against_the_default_text_is_allowed(self):
+        order = self._create(self._described_vals('Commission - REF-002'))
+        self.assertFalse(order._find_duplicate_proposal_lines())
+
+    def test_same_description_is_blocked(self):
+        self.existing.order_line.name = 'Commission - REF-001'
+        with self.assertRaisesRegex(UserError, 'same description'), \
+                self.env.cr.savepoint():
+            self._create(self._described_vals('Commission - REF-001'))
+
+    def test_description_case_and_spacing_are_ignored(self):
+        self.existing.order_line.name = 'Commission\nRenewal of REF-001'
+        with self.assertRaisesRegex(UserError, 'cannot be created'), \
+                self.env.cr.savepoint():
+            self._create(self._described_vals(' commission  renewal of ref-001\n'))
+
+    def test_only_the_line_with_the_same_description_is_reported(self):
+        self.existing.order_line.name = 'Commission - REF-001'
+        other = self._create(self._described_vals('Commission - REF-002'))
+        with self.assertRaises(UserError) as caught, self.env.cr.savepoint():
+            self._create(self._described_vals('Commission - REF-002'))
+        self.assertIn(other.name, str(caught.exception))
+        self.assertNotIn(self.existing.name, str(caught.exception))
+
+    def test_changing_the_description_to_a_duplicate_is_blocked(self):
+        self.existing.order_line.name = 'Commission - REF-001'
+        order = self._create(self._described_vals('Commission - REF-002'))
+        with self.assertRaisesRegex(UserError, 'This change cannot be saved'):
+            order.write({'order_line': [
+                (1, order.order_line.id, {'name': 'Commission - REF-001'})]})

@@ -1,6 +1,6 @@
 {
     'name': 'CRM Validation',
-    'version': '18.0.1.6.0',
+    'version': '18.0.1.7.0',
     'summary': "Block duplicate proposals and customers with a similar name",
     'category': 'Sales/CRM',
     'author': 'Gokul',
@@ -9,8 +9,10 @@ CRM Validation
 ==============
 A quotation cannot be created (or duplicated) when a quotation created before
 it is still open and not yet approved (Draft or To Approve), is for the same
-customer, has a line for the same service (product), and that line's engagement
-period overlaps this one's or has not ended yet. Approved quotations, sales
+customer, has a line for the same service (product) with the same description,
+and that line's engagement period overlaps this one's or has not ended yet. A
+different description (case and spacing ignored) is a different job and is
+allowed. Approved quotations, sales
 orders and cancelled ones never block. The same check refuses adding such a
 line or switching to such a customer on a saved quotation, and runs again on
 Submit for Approval and Download Proposal. A warning lists the existing
