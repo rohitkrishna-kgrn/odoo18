@@ -1,0 +1,477 @@
+// Consolidated Sheet popup: an Excel-like grid. Plain colours only (the Odoo 18 backend bundle
+// has no --bs-* variables). Excel green #217346, gridlines #d4d4d4, headers #f3f3f3.
+$pcs-green: #217346;
+$pcs-grid: #d4d4d4;
+$pcs-head: #f3f3f3;
+$pcs-head-hl: #d2e6da;
+$pcs-range: #e3efe7;
+$pcs-dirty: #fff2cc;
+$pcs-ro: #f7f9f8;
+$pcs-font: Calibri, "Segoe UI", Carlito, Arial, sans-serif;
+
+// the popup itself: fits the browser window exactly (so the sheet's scrollbars are always on
+// screen), no padding, the sheet's own Close (keeps unsaved rows safe)
+.modal-dialog:has(.o_pcs) {
+    max-width: 98vw !important;
+    width: 98vw;
+    height: 96vh;
+    margin: 2vh auto !important;
+}
+.o_modal_full .modal-dialog:has(.o_pcs) {
+    max-width: 100vw !important;
+    width: 100vw;
+    height: 100vh;
+    margin: 0 !important;
+}
+.modal-content:has(.o_pcs) {
+    height: 100%;
+    max-height: 100%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    .modal-header .btn-close {
+        display: none;
+    }
+    .modal-body {
+        flex: 1 1 auto;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        padding: 0 !important;
+        overflow: hidden;
+    }
+}
+
+.o_pcs {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    height: 100%;
+    font-family: $pcs-font;
+    font-size: 13px;
+    color: #1f1f1f;
+    background: #ffffff;
+}
+.o_pcs_loading,
+.o_pcs_empty {
+    padding: 40px;
+    text-align: center;
+    color: #6b6b6b;
+}
+
+// ---------------------------------------------------------------- toolbar
+.o_pcs_ribbon {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    background: #f8f8f8;
+    border-bottom: 1px solid $pcs-grid;
+    .o_pcs_tool {
+        border: 1px solid transparent;
+        background: transparent;
+        padding: 3px 8px;
+        border-radius: 3px;
+        color: #1f1f1f;
+        &:hover:not([disabled]) {
+            background: #e6e6e6;
+            border-color: #c8c8c8;
+        }
+        &[disabled] {
+            opacity: 0.45;
+        }
+        .fa {
+            color: $pcs-green;
+        }
+    }
+    .o_pcs_sep {
+        width: 1px;
+        align-self: stretch;
+        background: #d0d0d0;
+        margin: 0 6px;
+    }
+    .o_pcs_info {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        .o_pcs_xl {
+            color: $pcs-green;
+            font-size: 18px;
+        }
+    }
+    .o_pcs_state {
+        padding: 1px 8px;
+        border-radius: 10px;
+        background: #fdf1d6;
+        color: #8a5a00;
+        font-size: 12px;
+    }
+    .o_pcs_actions {
+        margin-left: auto;
+        display: flex;
+        gap: 6px;
+    }
+}
+
+// ---------------------------------------------------------------- name box + formula bar
+.o_pcs_formula {
+    display: flex;
+    align-items: stretch;
+    height: 28px;
+    border-bottom: 1px solid $pcs-grid;
+    background: #ffffff;
+    .o_pcs_namebox {
+        width: 110px;
+        border-right: 1px solid $pcs-grid;
+        padding: 0 8px;
+        line-height: 27px;
+        font-size: 12.5px;
+    }
+    .o_pcs_fx {
+        width: 38px;
+        text-align: center;
+        line-height: 27px;
+        color: #6b6b6b;
+        border-right: 1px solid $pcs-grid;
+        font-family: "Times New Roman", serif;
+    }
+    .o_pcs_formula_input {
+        flex: 1;
+        border: none;
+        outline: none;
+        padding: 0 8px;
+        font-family: $pcs-font;
+        font-size: 13px;
+        &[readonly] {
+            color: #6b6b6b;
+            background: #fbfbfb;
+        }
+    }
+}
+
+// ---------------------------------------------------------------- the grid
+.o_pcs_grid {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: scroll;                 // both scrollbars always shown, as in Excel
+    scrollbar-width: auto;
+    scrollbar-color: #a6a6a6 #f0f0f0;
+    outline: none;
+    position: relative;
+    background: #ffffff;
+    user-select: none;
+}
+.o_pcs_table {
+    table-layout: fixed;
+    border-collapse: separate;
+    border-spacing: 0;
+
+    th,
+    td {
+        border-right: 1px solid $pcs-grid;
+        border-bottom: 1px solid $pcs-grid;
+        height: 23px;
+        padding: 0 6px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        box-sizing: border-box;
+        background: #ffffff;
+    }
+    // sheet headings stay on top
+    thead th {
+        position: sticky;
+        z-index: 3;
+        background: $pcs-head;
+        font-weight: normal;
+    }
+    .o_pcs_letters th {
+        top: 0;
+        height: 22px;
+        text-align: center;
+        color: #444444;
+        font-size: 12px;
+        cursor: s-resize;
+        &.o_pcs_hl {
+            background: $pcs-head-hl;
+            color: $pcs-green;
+            font-weight: bold;
+            border-bottom: 2px solid $pcs-green;
+        }
+    }
+    .o_pcs_groups th {
+        top: 22px;
+        height: 24px;
+        text-align: center;
+        font-weight: bold;
+        font-size: 12.5px;
+    }
+    .o_pcs_labels th {
+        top: 46px;
+        height: 44px;
+        white-space: normal;
+        line-height: 1.15;
+        font-weight: bold;
+        vertical-align: middle;
+        &.o_pcs_num {
+            text-align: right;
+        }
+    }
+    // heading colours per payslip section (as a formatted Excel header)
+    .o_pcs_group.o_pcs_grp_employee_details,
+    .o_pcs_label.o_pcs_grp_employee_details {
+        background: #dde7f3;
+    }
+    .o_pcs_group.o_pcs_grp_payslip_details,
+    .o_pcs_label.o_pcs_grp_payslip_details {
+        background: #e7e0f0;
+    }
+    .o_pcs_group.o_pcs_grp_attendance,
+    .o_pcs_label.o_pcs_grp_attendance {
+        background: #fdf0d5;
+    }
+    .o_pcs_group.o_pcs_grp_leave,
+    .o_pcs_label.o_pcs_grp_leave {
+        background: #f3e6d8;
+    }
+    .o_pcs_group.o_pcs_grp_employer_contributions,
+    .o_pcs_label.o_pcs_grp_employer_contributions {
+        background: #e0eef0;
+    }
+    .o_pcs_group.o_pcs_grp_earnings,
+    .o_pcs_label.o_pcs_grp_earnings {
+        background: #dcefe2;
+    }
+    .o_pcs_group.o_pcs_grp_deductions,
+    .o_pcs_label.o_pcs_grp_deductions {
+        background: #f8e1dc;
+    }
+    .o_pcs_group.o_pcs_grp_net_pay,
+    .o_pcs_label.o_pcs_grp_net_pay {
+        background: #cfe5d6;
+    }
+
+    // row numbers stay on the left
+    .o_pcs_rownum {
+        position: sticky;
+        left: 0;
+        z-index: 2;
+        width: 46px;
+        background: $pcs-head;
+        color: #444444;
+        text-align: center;
+        font-weight: normal;
+        font-size: 12px;
+        cursor: e-resize;
+        &.o_pcs_hl {
+            background: $pcs-head-hl;
+            color: $pcs-green;
+            font-weight: bold;
+            border-right: 2px solid $pcs-green;
+        }
+        &.o_pcs_hold {
+            background: #fbd9d6;
+            color: #b42318;
+            font-weight: bold;
+        }
+    }
+    thead .o_pcs_rownum,
+    .o_pcs_corner {
+        z-index: 5;
+        left: 0;
+    }
+    .o_pcs_corner {
+        position: sticky;
+        cursor: pointer;
+    }
+
+    // frozen Employee No. / Employee Name
+    .o_pcs_frozen {
+        position: sticky;
+        z-index: 2;
+    }
+    thead .o_pcs_frozen {
+        z-index: 4;
+    }
+    .o_pcs_freeze_edge {
+        border-right: 2px solid #a6a6a6;
+    }
+
+    // cells
+    .o_pcs_cell {
+        cursor: cell;
+        scroll-margin-top: 92px;
+        scroll-margin-bottom: 26px;
+        &:not(.o_pcs_frozen) {
+            scroll-margin-left: 360px;
+            scroll-margin-right: 175px;
+        }
+        &.o_pcs_num {
+            text-align: right;
+            font-variant-numeric: tabular-nums;
+        }
+        &.o_pcs_ro {
+            background: $pcs-ro;
+            color: #3a3a3a;
+        }
+        &.o_pcs_bold {
+            font-weight: bold;
+        }
+        &.o_pcs_neg {
+            color: #c00000;
+        }
+        &.o_pcs_dirty {
+            background: $pcs-dirty;
+        }
+        &.o_pcs_inrange {
+            background: $pcs-range;
+        }
+        &.o_pcs_dirty.o_pcs_inrange {
+            background: #f3eab8;
+        }
+        &.o_pcs_active {
+            outline: 2px solid $pcs-green;
+            outline-offset: -2px;
+            background: #ffffff;
+            &.o_pcs_dirty {
+                background: $pcs-dirty;
+            }
+        }
+        &.o_pcs_editing {
+            padding: 0;
+            overflow: visible;
+        }
+    }
+    .o_pcs_editor {
+        width: 100%;
+        height: 100%;
+        border: none;
+        outline: 2px solid $pcs-green;
+        outline-offset: -2px;
+        padding: 0 5px;
+        font-family: $pcs-font;
+        font-size: 13px;
+        background: #ffffff;
+        user-select: text;
+    }
+
+    // totals row: right under the employees, kept in sight at the bottom of a long sheet
+    .o_pcs_totalrow td,
+    .o_pcs_totalrow th {
+        position: sticky;
+        bottom: 0;
+        z-index: 3;
+        border-top: 2px double #7f7f7f;
+        border-bottom: 2px solid #7f7f7f;
+        font-weight: bold;
+        background: #eef5f0;
+        height: 25px;
+    }
+    .o_pcs_totalrow .o_pcs_frozen,
+    .o_pcs_totalrow .o_pcs_rownum {
+        z-index: 4;
+    }
+    .o_pcs_totalrow .o_pcs_actcol {
+        z-index: 4;
+    }
+    // empty sheet rows below
+    .o_pcs_filler td,
+    .o_pcs_filler th {
+        cursor: default;
+    }
+    .o_pcs_filler .o_pcs_actcol {
+        background: #fafafa;
+    }
+    .o_pcs_total.o_pcs_num {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+    }
+
+    // Save as Draft column stays on the right
+    .o_pcs_actcol {
+        position: sticky;
+        right: 0;
+        z-index: 2;
+        background: #fafafa;
+        border-left: 2px solid #c8c8c8;
+        text-align: center;
+        padding: 0 4px;
+    }
+    thead .o_pcs_actcol {
+        z-index: 4;
+    }
+    .o_pcs_actcol_head {
+        background: $pcs-head;
+    }
+    .o_pcs_rowsave {
+        border: 1px solid #c8c8c8;
+        background: #ffffff;
+        border-radius: 3px;
+        padding: 0 8px;
+        font-size: 12px;
+        line-height: 18px;
+        color: #1f1f1f;
+        &:hover:not([disabled]) {
+            border-color: $pcs-green;
+            color: $pcs-green;
+        }
+        &[disabled] {
+            opacity: 0.45;
+        }
+    }
+    .o_pcs_rowsave_dirty {
+        background: $pcs-green;
+        border-color: $pcs-green;
+        color: #ffffff;
+        &:hover:not([disabled]) {
+            color: #ffffff;
+            background: #185c37;
+        }
+    }
+    .o_pcs_saved {
+        color: $pcs-green;
+        margin-left: 6px;
+    }
+}
+
+// ---------------------------------------------------------------- status bar
+.o_pcs_statusbar {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    height: 28px;
+    padding: 0 10px 0 0;
+    background: #f3f3f3;
+    border-top: 1px solid $pcs-grid;
+    font-size: 12px;
+    color: #444444;
+    .o_pcs_tab {
+        align-self: stretch;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 0 14px;
+        background: #ffffff;
+        color: $pcs-green;
+        font-weight: bold;
+        border-right: 1px solid $pcs-grid;
+        border-bottom: 3px solid $pcs-green;
+    }
+    .o_pcs_mode {
+        min-width: 70px;
+    }
+    .o_pcs_hint {
+        color: #8a8a8a;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        flex: 1;
+    }
+    .o_pcs_stats {
+        white-space: pre;
+    }
+    .o_pcs_count {
+        white-space: nowrap;
+    }
+}

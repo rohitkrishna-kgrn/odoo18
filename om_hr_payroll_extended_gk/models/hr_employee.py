@@ -3,7 +3,7 @@ from odoo import api, fields, models
 # employee fields a Country Payroll line shows (employee, bank and leave location)
 EMPLOYEE_WATCH = {
     'name', 'employee_no', 'barcode', 'department_id', 'job_title', 'job_id', 'doj', 'work_location_id',
-    'work_email', 'active', 'departure_date', 'user_id', 'bank_account_id', 'bank_account_no',
+    'work_email', 'active', 'departure_date', 'user_id', 'bank_account_id', 'bank_account_no', 'pan_no', 'uan_pf_no', 'esi_no',
     'bank_iban_number', 'bank_route_number', 'payroll_bank_id', 'payroll_bank_name', 'payroll_bank_holder',
     'payroll_bank_branch', 'payroll_bank_ifsc',
 }
@@ -13,6 +13,16 @@ EMPLOYEE_PAY = {'departure_date', 'user_id'}
 
 class HrEmployee(models.Model):
     _inherit = 'hr.employee'
+
+    # Salary Structure Type of the current contract: Stipend (No Deductions) hides the PF / ESI numbers
+    contract_structure_type_id = fields.Many2one(
+        related='contract_id.structure_type_id', string='Salary Structure Type', groups='hr.group_hr_user',
+        help="The current contract's Salary Structure Type (Contract > Salary Structure Type).")
+    is_stipend = fields.Boolean(
+        related='contract_id.structure_type_id.no_deductions', string='Stipend (No Deductions)',
+        groups='hr.group_hr_user',
+        help="The current contract is a Stipend (its Salary Structure Type has No Deductions): no PF, ESI, PT, "
+             "TDS or other deduction is made.")
 
     # Only what the existing employee bank fields (Bank A/c No, IBAN, Route
     # Number, core Bank Account) cannot hold. HR Officers only.

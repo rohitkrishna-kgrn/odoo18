@@ -70,6 +70,9 @@ class CountryPayrollCase(TransactionCase):
         cls.emp_in = cls._employee('PC India High', 'india', cls.co_in, wage=40000, basic_salary=20000)
         cls.emp_in_low = cls._employee('PC India Low', 'india', cls.co_in, wage=20000)
         cls.worked_overrides = {}
+        # Loss of Pay Reduces the Monthly CTC is tested in test_lop_ctc; the other tests keep the Loss of Pay
+        # deduction on the full salary (the Payroll Country's switch unticked)
+        cls.cfg_in.lop_reduces_ctc = False
 
     @classmethod
     def _employee(cls, name, location, company, contract_start=date(2030, 1, 1), contract_end=False,
@@ -81,6 +84,7 @@ class CountryPayrollCase(TransactionCase):
         u.country = location
         emp = env['hr.employee'].create({
             'name': name,
+            'probation_status': 'completed',     # In Probation hides Casual / Sick Leave (see test_probation)
             'user_id': u.id,
             'company_id': env.ref('base.main_company').id,
             'work_email': ('%s@example.com' % login) if email else False,
@@ -95,6 +99,9 @@ class CountryPayrollCase(TransactionCase):
         vals = dict(name='Contract %s' % name, employee_id=emp.id, company_id=company.id,
                     struct_id=cls.structure.id, date_start=contract_start, date_end=contract_end,
                     state=contract_state)
+        if location == 'india':
+            # Employee PF is calculated from Basic (12%) unless given: the fixtures keep "no PF"
+            vals['epf_amount'] = 0.0
         vals.update(contract_vals)
         env['hr.contract'].create(vals)
         return emp

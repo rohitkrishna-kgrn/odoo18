@@ -11,8 +11,6 @@
                 <field name="payroll_year"/>
                 <field name="payroll_company_name" string="Company"/>
                 <field name="country_batch_state" string="Payslip Status" widget="badge" decoration-success="country_batch_state == 'approved'"/>
-                <field name="payroll_currency_id" column_invisible="1"/>
-                <field name="payroll_net"/>
                 <button name="action_download_my_payslip" type="object" string="Download" icon="fa-download" class="btn-link"/>
             </list>
         </field>

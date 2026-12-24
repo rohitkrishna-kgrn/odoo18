@@ -293,3 +293,15 @@ systemctl restart odoo18      # new Python must be imported by the workers
   Dubai half-pay sick days and days outside the contract still are not deducted. On screen, LOP Days
   follows Late Login / Unpaid Leave and LOP Deduction follows LOP Days (wage / days in period x LOP
   days) at once; Save recalculates through the rules and does not treat these onchange values as typed.
+
+## Consolidated Sheet audit trail (18.0.1.62.0)
+
+* Every save from the Consolidated Sheet (Save as Draft, Save All, Submit for Approval) posts one note per
+  changed employee row in that employee's payroll chatter (`payroll.country.line`, batch > employee):
+  User Name, Date & Time, and a Field Name / Previous Value / Updated Value table.
+* Only typed cells whose value really changed are listed, not what the payroll recalculates from them.
+* Each save is its own note, authored by the user who saved it. Posted as `notification`, so it cannot be
+  edited or deleted from the chatter (`_sheet_log_changes` in `models/payroll_batch.py`).
+* Field tracking is off for sheet writes on the payroll line (no duplicate notes); Employee / Contract
+  tracking is unchanged.
+* Remove from Payroll deletes the payroll line together with its chatter.

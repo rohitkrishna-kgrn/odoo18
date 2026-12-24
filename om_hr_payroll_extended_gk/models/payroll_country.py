@@ -34,7 +34,8 @@ class PayrollCountry(models.Model):
              "the monthly wage is within the ESI limit. PF = PF % of min(PF wage % of the salary after LOP, "
              "PF wage cap); ESI = ESI % of the gross earnings after LOP, rounded up. A value typed on the "
              "payroll line always wins. Manual: 0 until typed.")
-    pf_wage_ratio = fields.Float(string='PF Wage % of Salary after LOP', default=70.0)
+    pf_wage_ratio = fields.Float(string='PF Wage % of Salary after LOP', default=70.0,
+                                 help="Used only with 'PF Wage = Higher of Basic and %' ticked.")
     pf_wage_cap = fields.Float(string='PF Wage Cap', default=25000.0)
     pf_employee_rate = fields.Float(string='PF Employee %', default=12.0)
     pf_employer_rate = fields.Float(string='PF Employer %', default=12.0)
@@ -42,6 +43,28 @@ class PayrollCountry(models.Model):
                                       help="ESI applies only when the monthly wage is at or below this amount.")
     esi_employee_rate = fields.Float(string='ESI Employee %', default=0.75)
     esi_employer_rate = fields.Float(string='ESI Employer %', default=3.25)
+    # employer PF split (KGRN sample salary sheet): EPS and EDLI / Admin charges on the PF wage
+    pf_eps_rate = fields.Float(string='Employer EPS %', default=8.33,
+                               help="Pension share of the employer's PF, rounded up. Employer EPF = employer PF - EPS.")
+    pf_wage_from_basic = fields.Boolean(
+        string='PF Wage = Higher of Basic and %',
+        help="Unticked (default): PF wage = the month's Basic Salary, up to the PF wage cap: Employee EPF 12%, "
+             "Employer EPS 8.33% and Employer EPF 3.67% of it. Ticked: the higher of the Basic Salary and "
+             "PF wage % x salary after LOP, up to the cap (sample salary sheet).")
+    absent_is_lop = fields.Boolean(
+        string='Absent Without Leave = Loss of Pay', default=True,
+        help="Ticked (default): every working day with no attendance and no approved leave is Loss of Pay, until "
+             "a leave is applied for and approved for it - Present + Paid Leave + Loss of Pay (late logins aside) "
+             "always add up to the Working Days. Unticked: only late logins, unpaid leave and unpaid weekly offs "
+             "are Loss of Pay (absent days are shown but not deducted).")
+    lop_reduces_ctc = fields.Boolean(
+        string='Loss of Pay Reduces the Monthly CTC', default=True,
+        help="India, ticked (default): in a month with Loss of Pay Days, Monthly CTC for the month = Monthly CTC - "
+             "Monthly CTC / days in the period x LOP days, and every salary figure (Wage, Basic 70% / 60%, "
+             "allowances, PF, ESI, Employer Contributions) is split from that balance with the contract's "
+             "calculation; Loss of Pay is then already out of the earnings (Loss of Pay deduction 0). The "
+             "contract's Monthly CTC is never changed. Unticked: the Loss of Pay deduction (Wage / days x LOP "
+             "days) is taken off the full salary as before.")
     wfh_rate = fields.Float(string='Work From Home Deduction %', default=4.0,
                             help="India: Work From Home Deduction = Gross / 30 x this % x 30 (fixed 30-day basis, "
                                  "whatever the days in the month).")
@@ -180,6 +203,33 @@ class PayrollCountry(models.Model):
         if {'name', 'sequence', 'active'} & set(vals):
             self._sync_menu()
         return res
+
+    # ------------------------------------------------------------ PF (India)
+    def _pf_wage_for(self, earned, basic):
+        """PF wage of one month: the Basic Salary, counted up to the PF wage cap (25,000): Employee EPF
+        12%, Employer EPS 8.33% and Employer EPF 3.67% are all taken on it. With "PF Wage = Higher of
+        Basic and %" ticked: the higher of Basic and PF wage % x salary after LOP (sample salary sheet)."""
+        self.ensure_one()
+        Line = self.env['payroll.country.line']
+        pf_wage = Line._round_rupee(basic or 0.0)
+        if self.pf_wage_from_basic:
+            pf_wage = max(pf_wage, Line._round_rupee((earned or 0.0) * self.pf_wage_ratio / 100.0, 'up'))
+        if self.pf_wage_cap:
+            pf_wage = min(pf_wage, self.pf_wage_cap)
+        return pf_wage
+
+    def _employer_pf_split(self, pf_wage):
+        """(Employer EPS, Employer EPF) of a PF wage: the employer's 12% (the same base and rate as
+        the employee EPF), split into EPS 8.33% (rounded up) and EPF = the rest (3.67%)."""
+        self.ensure_one()
+        Line = self.env['payroll.country.line']
+        employer = Line._round_rupee((pf_wage or 0.0) * self.pf_employer_rate / 100.0, 'up')
+        eps = min(Line._round_rupee((pf_wage or 0.0) * self.pf_eps_rate / 100.0, 'up'), employer)
+        return eps, max(employer - eps, 0.0)
+
+    @api.model
+    def _india_config(self):
+        return self.sudo().search([('leave_location', '=', 'india')], limit=1)
 
     def unlink(self):
         if self.env['payroll.country.batch'].sudo().search_count([('payroll_country_id', 'in', self.ids)]):

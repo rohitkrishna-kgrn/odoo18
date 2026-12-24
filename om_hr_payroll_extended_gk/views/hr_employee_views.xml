@@ -19,6 +19,29 @@
         </field>
     </record>
 
+    <!-- Salary Structure Type of the current contract; a Stipend (No Deductions) has no PF / ESI numbers -->
+    <record id="hr_employee_form_stipend" model="ir.ui.view">
+        <field name="name">hr.employee.form.country.payroll.stipend</field>
+        <field name="model">hr.employee</field>
+        <field name="inherit_id" ref="om_hr_payroll.payroll_hr_employee_view_form_country_fields"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='doj']" position="before">
+                <field name="contract_structure_type_id" groups="hr.group_hr_user" readonly="1"
+                       invisible="not contract_structure_type_id"/>
+                <field name="is_stipend" invisible="1" groups="hr.group_hr_user"/>
+                <div class="text-muted" colspan="2" invisible="not is_stipend" groups="hr.group_hr_user">
+                    Stipend: no deductions (PF, ESI, PT, TDS or other) are made for this employee.
+                </div>
+            </xpath>
+            <xpath expr="//field[@name='uan_pf_no']" position="attributes">
+                <attribute name="invisible">country_for_leave != 'india' or is_stipend</attribute>
+            </xpath>
+            <xpath expr="//field[@name='esi_no']" position="attributes">
+                <attribute name="invisible">country_for_leave != 'india' or is_stipend</attribute>
+            </xpath>
+        </field>
+    </record>
+
     <record id="res_bank_form_ifsc_prefix" model="ir.ui.view">
         <field name="name">res.bank.form.ifsc.prefix</field>
         <field name="model">res.bank</field>

@@ -116,6 +116,11 @@ class PayrollCountryReportWizard(models.TransientModel):
         if show_wfh:
             cols += [('ded', 'wfh_deduction', 'WFH', 2, False)]
         cols += [('ded', 'total_deductions', 'Total', 2, True)]
+        if show_pf:
+            # Employer EPS / EPF / ESI (India): Employer Contributions, paid on top (not in Deductions / Net)
+            cols += [('emp', 'pf_employer_eps', 'Er EPS 8.33%', 2, False),
+                     ('emp', 'pf_employer_epf', 'Er EPF 3.67%', 2, False),
+                     ('emp', 'esi_employer', 'Er ESI 3.25%', 2, False)]
         return cols
 
     @api.model
@@ -160,17 +165,20 @@ class PayrollCountryReportWizard(models.TransientModel):
         ('employee_name', 'Employee Name'), ('employee_code', 'Employee ID'), ('company_name', 'Company'),
         ('department_name', 'Department'), ('job_name', 'Designation'),
         ('working_days', 'Working Days'), ('present_days', 'Present'), ('absent_days', 'Absent'),
-        ('paid_leave_days', 'Paid Leave'), ('unpaid_leave_days', 'Unpaid Leave'), ('lop_days', 'LOP Days'),
+        ('paid_leave_days', 'Paid Leave'), ('unpaid_leave_days', 'Unpaid Leave'), ('lop_days', 'Loss of Pay Days'),
         ('overtime_hours', 'OT Hours'),
         ('basic', 'Basic Salary'), ('hra', 'HRA'), ('other_allowances', 'Other Allowances'),
         ('overtime_amount', 'Overtime Pay'), ('other_earnings', 'Other Earnings'), ('gross', 'Gross Salary'),
         ('epf', 'EPF'), ('esi', 'ESI'), ('lop_amount', 'LOP Deduction'), ('other_deductions', 'Other Deductions'),
         ('wfh_deduction', 'Work From Home Deduction'), ('total_other_deductions', 'Total Other Deductions'),
         ('total_deductions', 'Total Deductions'), ('net', 'Net Salary'),
+        ('pf_employer_eps', 'Employer EPS 8.33%'), ('pf_employer_epf', 'Employer EPF 3.67%'),
+        ('esi_employer', 'Employer ESI 3.25%'),
         ('bank_name', 'Bank'), ('bank_account_masked', 'Account No'), ('bank_iban_masked', 'IBAN'),
         ('state', 'Status'),
     ]
     MONEY = {'basic', 'hra', 'other_allowances', 'overtime_amount', 'other_earnings', 'gross', 'epf', 'esi',
+             'pf_employer_eps', 'pf_employer_epf', 'esi_employer',
              'lop_amount', 'other_deductions', 'wfh_deduction', 'total_other_deductions', 'total_deductions', 'net'}
 
     def _export_xlsx(self):
@@ -192,7 +200,7 @@ class PayrollCountryReportWizard(models.TransientModel):
         row = 3
         lines = self._get_lines()
         columns = self.COLUMNS if any(lines.mapped('pf_esi_applies')) else \
-            [c for c in self.COLUMNS if c[0] not in ('epf', 'esi')]      # PF / ESI: India only
+            [c for c in self.COLUMNS if c[0] not in ('epf', 'esi', 'pf_employer_eps', 'pf_employer_epf', 'esi_employer')]  # India only
         if not any(lines.mapped('wfh_deduction')):                       # Work From Home: when deducted
             columns = [c for c in columns if c[0] not in ('wfh_deduction', 'total_other_deductions')]
         for col, (_f, label) in enumerate(columns):

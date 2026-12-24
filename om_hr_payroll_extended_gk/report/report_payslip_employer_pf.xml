@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Payslip PDF: Employer EPS / EPF / ESI (Company Contribution lines) are Employer Contributions, paid
+         on top of the salary: not in the Deductions column, not in Total Deductions, not taken off Net Pay;
+         they are printed in their own box under NET PAY IN WORDS, next to the Leave Balance. A deduction
+         row with nothing deducted (e.g. ESI 0 above the ESI limit) is not printed. -->
+    <template id="report_payslip_employer_pf" inherit_id="om_hr_payroll.report_payslip">
+        <xpath expr="//t[@t-set='deduction_lines']" position="attributes">
+            <attribute name="t-value">o.line_ids.filtered(lambda l: l.appears_on_payslip and l.category_id.code == 'DED' and l.total)</attribute>
+        </xpath>
+        <xpath expr="//t[@t-set='total_deductions']" position="attributes">
+            <attribute name="t-value">sum(abs(t) for t in deduction_lines.mapped('total'))</attribute>
+        </xpath>
+        <!-- Employee Details: Department under Designation -->
+        <xpath expr="//div[hasclass('rkps_k')][normalize-space(text())='Designation']/.." position="after">
+            <div class="rkps_row"><div class="rkps_k">Department</div><div class="rkps_v"><span t-esc="o.sudo().employee_id.department_id.name or ''"/></div></div>
+        </xpath>
+        <!-- Payslip Details: Work Location (the employee's Country For Leave) instead of Work Days -->
+        <xpath expr="//div[hasclass('rkps_k')][normalize-space(text())='Work Days']/.." position="replace">
+            <div class="rkps_row"><div class="rkps_k">Work Location</div><div class="rkps_v"><span t-esc="o._payslip_work_location()"/></div></div>
+        </xpath>
+        <!-- Leave Balance (from Leave) | Employer Contributions, under NET PAY IN WORDS -->
+        <xpath expr="//div[hasclass('rkps_words')]" position="after">
+            <t t-set="leave_rows" t-value="o._payslip_leave_balance()"/>
+            <t t-set="show_employer" t-value="o._payslip_is_india()"/>
+            <t t-set="employer_rows" t-value="o._payslip_employer_contributions() if show_employer else []"/>
+            <!-- the same grid as EARNINGS & DEDUCTIONS: band, header row, Leave Balance | Days |
+                 Employer Contributions | Amount, one row per line (the shorter side left blank).
+                 Employer Contributions are India only: other countries get Leave Balance | Days. -->
+            <t t-if="show_employer and (leave_rows or employer_rows)">
+                <t t-set="extra_count" t-value="max(len(leave_rows), len(employer_rows))"/>
+                <div class="rkps_band" style="border: 1px solid #d0d0d0; border-bottom: none;">LEAVE BALANCE &amp; EMPLOYER CONTRIBUTIONS</div>
+                <div class="rkps_items">
+                    <div class="rkps_irow rkps_ihead">
+                        <div class="rkps_icell" style="width:30%;">Leave Balance</div>
+                        <div class="rkps_icell rkps_r" style="width:20%;">Days</div>
+                        <div class="rkps_icell" style="width:30%;">Employer Contributions</div>
+                        <div class="rkps_icell rkps_r" style="width:20%;">Amount</div>
+                    </div>
+                    <div class="rkps_irow" t-foreach="range(extra_count)" t-as="row_index">
+                        <div class="rkps_icell"><span t-if="row_index &lt; len(leave_rows)" t-esc="leave_rows[row_index][0]"/></div>
+                        <div class="rkps_icell rkps_r"><span t-if="row_index &lt; len(leave_rows)" t-esc="('%.2f' % leave_rows[row_index][1]).rstrip('0').rstrip('.')"/></div>
+                        <div class="rkps_icell"><span t-if="row_index &lt; len(employer_rows)" t-esc="employer_rows[row_index][0]"/></div>
+                        <div class="rkps_icell rkps_r">
+                            <span t-if="row_index &lt; len(employer_rows)" t-esc="employer_rows[row_index][1]"
+                                t-options='{"widget": "monetary", "display_currency": company.currency_id}'/>
+                        </div>
+                    </div>
+                </div>
+            </t>
+            <t t-elif="leave_rows">
+                <div class="rkps_band" style="border: 1px solid #d0d0d0; border-bottom: none;">LEAVE BALANCE</div>
+                <div class="rkps_items">
+                    <div class="rkps_irow rkps_ihead">
+                        <div class="rkps_icell" style="width:70%;">Leave Balance</div>
+                        <div class="rkps_icell rkps_r" style="width:30%;">Days</div>
+                    </div>
+                    <div class="rkps_irow" t-foreach="leave_rows" t-as="leave_row">
+                        <div class="rkps_icell"><span t-esc="leave_row[0]"/></div>
+                        <div class="rkps_icell rkps_r"><span t-esc="('%.2f' % leave_row[1]).rstrip('0').rstrip('.')"/></div>
+                    </div>
+                </div>
+            </t>
+        </xpath>
+    </template>
+
+    <!-- Payslip PDF: Monthly CTC = the contract's Monthly CTC (hr.payslip.monthly_ctc), under Loss of Pay
+         Days in PAYSLIP DETAILS -->
+    <template id="report_payslip_monthly_ctc" inherit_id="om_hr_payroll.report_payslip">
+        <xpath expr="//div[hasclass('rkps_k')][normalize-space(text())='Loss of Pay Days']/.." position="after">
+            <div class="rkps_row"><div class="rkps_k">Monthly CTC</div><div class="rkps_v"><span t-esc="o.monthly_ctc" t-options='{"widget": "monetary", "display_currency": company.currency_id}'/></div></div>
+            <t t-if="o.lop_in_ctc">
+                <div class="rkps_row"><div class="rkps_k">LOP Deduction</div><div class="rkps_v"><span t-esc="o.lop_ctc_amount" t-options='{"widget": "monetary", "display_currency": company.currency_id}'/></div></div>
+            </t>
+        </xpath>
+    </template>
+</odoo>

@@ -59,14 +59,16 @@
             <form string="Payroll Batch" class="o_payroll_no_mail_chatter">
                 <header>
                     <button name="action_fetch_employees" type="object" string="Fetch &amp; Calculate"
-                            class="btn-primary" invisible="not is_officer or state not in ('draft', 'rejected', 'resubmit') or line_ids"/>
+                            class="btn-primary" invisible="not is_officer or state not in ('draft', 'rejected') or line_ids"/>
                     <button name="action_fetch_employees" type="object" string="Fetch &amp; Calculate"
-                            invisible="not is_officer or state not in ('draft', 'calculated', 'rejected', 'resubmit') or not line_ids"
+                            invisible="not is_officer or state not in ('draft', 'rejected') or not line_ids"
                             confirm="Fetch and calculate again? New eligible employees are added, ineligible ones removed, attendance / leave re-read and the payroll recalculated. Manual changes are kept."/>
                     <button name="action_calculate" type="object" string="Calculate Payroll" class="btn-primary"
                             invisible="not is_officer or state != 'draft' or not line_ids"/>
                     <button name="action_recalculate" type="object" string="Recalculate"
                             invisible="not is_officer or state not in ('calculated', 'rejected', 'resubmit')"/>
+                    <button name="action_open_sheet" type="object" string="Consolidated Sheet" class="btn-primary"
+                            icon="fa-table" invisible="not is_officer or state not in ('calculated', 'resubmit')"/>
                     <button name="action_submit" type="object" string="Submit for Approval" class="btn-primary"
                             invisible="not is_officer or state not in ('calculated', 'rejected', 'resubmit')"
                             confirm="Submit this payroll to the Payroll Admins for approval? A sent-back payroll is recalculated first. Payroll values are locked after submission."/>
@@ -109,6 +111,12 @@
                         <strong>Rejected</strong> by <field name="rejected_by" readonly="1" class="oe_inline" options="{'no_open': True}"/>:
                         <field name="rejection_reason" readonly="1"/>
                         Make the corrections, then press Submit for Approval again (the payroll is recalculated first).
+                    </div>
+                    <div class="alert alert-danger" role="alert" invisible="hold_count == 0 or state in ('approved', 'cancel')">
+                        <strong>On hold:</strong> <field name="hold_count" readonly="1" class="oe_inline"/> employee(s) have leave
+                        awaiting approval in this period (rows marked ON HOLD). They are not calculated and this payroll cannot be
+                        submitted or approved until the leave is approved or rejected in Leave (then Recalculate),
+                        or the employee is removed with the <i class="fa fa-user-times"/> button.
                     </div>
                     <div class="alert alert-warning" role="alert" invisible="error_count == 0 or state in ('approved', 'cancel')">
                         <field name="error_count" readonly="1" class="oe_inline"/> employee(s) have errors (red rows) - open them to see why. Submission is blocked until they are fixed.
@@ -175,6 +183,8 @@
                                     <field name="pf_esi_applies" column_invisible="1"/>
                                     <field name="epf" readonly="state == 'draft' or not pf_esi_applies or batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')" invisible="not pf_esi_applies" column_invisible="not parent.pf_esi_enabled" optional="show" sum="Total"/>
                                     <field name="esi" readonly="state == 'draft' or not pf_esi_applies or batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')" invisible="not pf_esi_applies" column_invisible="not parent.pf_esi_enabled" optional="show" sum="Total"/>
+                                    <field name="pf_employer_eps" readonly="state == 'draft' or not pf_esi_applies or batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')" invisible="not pf_esi_applies" column_invisible="not parent.pf_esi_enabled" optional="show" sum="Total"/>
+                                    <field name="pf_employer_epf" readonly="state == 'draft' or not pf_esi_applies or batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')" invisible="not pf_esi_applies" column_invisible="not parent.pf_esi_enabled" optional="show" sum="Total"/>
                                     <field name="pf_esi_entry" invisible="not pf_esi_applies" column_invisible="not parent.pf_esi_enabled" optional="show" string="PF/ESI"/>
                                     <field name="lop_amount" readonly="1" optional="show" sum="Total"/>
                                     <field name="other_deductions" readonly="state == 'draft' or batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')" optional="show" sum="Total"/>
@@ -188,6 +198,13 @@
                                     <field name="bank_branch" readonly="1" optional="hide"/>
                                     <field name="has_manual" readonly="1" optional="show" string="Manual"/>
                                     <field name="state" readonly="1" widget="badge" optional="show"/>
+                                    <field name="pending_leave_count" readonly="1" string="Leave Awaiting" optional="show"
+                                           decoration-danger="pending_leave_count &gt; 0"/>
+                                    <button name="action_remove_from_payroll" type="object" icon="fa-user-times"
+                                            title="Remove from Payroll" class="text-danger"
+                                            invisible="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"
+                                            confirm="Remove this employee from this payroll? Fetch Employees will leave them out until you press Add Back under Not Fetched."
+                                            groups="om_hr_payroll.group_hr_payroll_user"/>
                                     <field name="validation_status" column_invisible="1"/>
                                     <field name="batch_state" column_invisible="1"/>
                                     <field name="currency_id" column_invisible="1"/>
@@ -225,6 +242,10 @@
                                     <field name="company_name"/>
                                     <field name="contract_ref"/>
                                     <field name="reason"/>
+                                    <field name="removed" column_invisible="1"/>
+                                    <button name="action_add_back" type="object" string="Add Back" icon="fa-user-plus"
+                                            invisible="not removed or parent.state not in ('draft', 'calculated', 'rejected', 'resubmit')"
+                                            groups="om_hr_payroll.group_hr_payroll_user"/>
                                 </list>
                             </field>
                         </page>

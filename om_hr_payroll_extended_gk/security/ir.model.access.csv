@@ -23,3 +23,6 @@ access_res_bank_hr_officer,res.bank HR officer (create from employee Bank),base.
 access_res_bank_payroll_officer,res.bank payroll officer (create from payroll Bank),base.model_res_bank,om_hr_payroll.group_hr_payroll_user,1,1,1,0
 access_send_wizard_user,payroll.country.send.wizard user,model_payroll_country_send_wizard,base.group_user,1,1,1,0
 access_send_wizard_line_user,payroll.country.send.wizard.line user,model_payroll_country_send_wizard_line,base.group_user,1,1,1,1
+access_esi_period_hr,hr.employee.esi.period hr,model_hr_employee_esi_period,hr.group_hr_user,1,0,0,0
+access_esi_period_payroll,hr.employee.esi.period payroll,model_hr_employee_esi_period,om_hr_payroll.group_hr_payroll_user,1,0,0,0
+access_esi_period_admin,hr.employee.esi.period admin,model_hr_employee_esi_period,base.group_system,1,1,1,1

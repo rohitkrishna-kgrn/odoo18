@@ -9,4 +9,16 @@
         <field name="interval_type">minutes</field>
         <field name="active" eval="True"/>
     </record>
+
+    <!-- ESI contribution periods: decides every running India contract's ESI for the current period (Apr - Sep /
+         Oct - Mar); on 1 April / 1 October the new period is decided afresh from the Monthly CTC -->
+    <record id="ir_cron_esi_period" model="ir.cron">
+        <field name="name">Country Payroll: ESI contribution period</field>
+        <field name="model_id" ref="hr_contract.model_hr_contract"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_esi_period()</field>
+        <field name="interval_number">1</field>
+        <field name="interval_type">days</field>
+        <field name="active" eval="True"/>
+    </record>
 </odoo>

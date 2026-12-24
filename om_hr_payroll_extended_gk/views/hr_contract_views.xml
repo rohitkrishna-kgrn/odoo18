@@ -1,0 +1,84 @@
+<odoo>
+    <!-- ESI toggle right after the Employee Provident Fund: set by the system from the ESI eligibility and
+         locked for the contribution period (Apr - Sep / Oct - Mar); nobody can switch it by hand. The old
+         "ESI Applicable" choice is no longer on the form (it would let ESI be removed mid-period). -->
+    <record id="hr_contract_form_esi_applicable" model="ir.ui.view">
+        <field name="name">hr.contract.form.esi.applicable</field>
+        <field name="model">hr.contract</field>
+        <field name="inherit_id" ref="om_hr_payroll.hr_contract_form_inherit"/>
+        <field name="arch" type="xml">
+            <xpath expr="//group[@name='deductions']/label[@for='esi_amount']" position="before">
+                <label for="esi_enabled" invisible="country_for_leave != 'india' or is_stipend"/>
+                <div class="o_row" invisible="country_for_leave != 'india' or is_stipend">
+                    <field name="esi_enabled" nolabel="1" widget="boolean_toggle" readonly="1"/>
+                    <field name="esi_period_note" nolabel="1" class="text-muted fst-italic"/>
+                </div>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Employer EPS / EPF / ESI (India): their own "Employer Contributions" section under Monthly Deductions
+         (paid by the company on top of the Wage, part of the Monthly CTC, never deducted from the salary) -->
+    <record id="hr_contract_form_employer_pf" model="ir.ui.view">
+        <field name="name">hr.contract.form.employer.pf</field>
+        <field name="model">hr.contract</field>
+        <field name="inherit_id" ref="om_hr_payroll.hr_contract_form_inherit"/>
+        <field name="arch" type="xml">
+            <xpath expr="//group[@name='deductions']" position="after">
+                <group string="Employer Contributions" name="employer_contributions"
+                       invisible="country_for_leave != 'india' or is_stipend">
+                    <label for="employer_eps_amount"/>
+                    <div class="o_row">
+                        <field name="employer_eps_amount" nolabel="1"/>
+                        <span>/ month</span>
+                    </div>
+                    <label for="employer_epf_amount"/>
+                    <div class="o_row">
+                        <field name="employer_epf_amount" nolabel="1"/>
+                        <span>/ month</span>
+                    </div>
+                    <label for="employer_esi_amount"/>
+                    <div class="o_row">
+                        <field name="employer_esi_amount" nolabel="1"/>
+                        <span>/ month</span>
+                    </div>
+                </group>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Monthly CTC above the Wage: typed (India) it fills in the Wage = CTC - Employer Contributions -->
+    <record id="hr_contract_form_monthly_ctc" model="ir.ui.view">
+        <field name="name">hr.contract.form.monthly.ctc</field>
+        <field name="model">hr.contract</field>
+        <field name="inherit_id" ref="hr_contract.hr_contract_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//group[@name='salary']/label[@for='wage']" position="before">
+                <label for="monthly_ctc"/>
+                <div class="o_row mw-50" name="monthly_ctc">
+                    <field name="monthly_ctc" class="oe_inline o_hr_narrow_field" nolabel="1"/>
+                    <div class="mb-3">/ month</div>
+                </div>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Stipend (Salary Structure Type with No Deductions): Monthly Deductions are hidden and a note says why -->
+    <record id="hr_contract_form_stipend" model="ir.ui.view">
+        <field name="name">hr.contract.form.stipend</field>
+        <field name="model">hr.contract</field>
+        <field name="inherit_id" ref="om_hr_payroll.hr_contract_form_inherit"/>
+        <field name="arch" type="xml">
+            <xpath expr="//group[@name='deductions']" position="attributes">
+                <attribute name="invisible">is_stipend</attribute>
+            </xpath>
+            <xpath expr="//group[@name='deductions']" position="before">
+                <field name="is_stipend" invisible="1"/>
+                <div class="alert alert-info" role="status" colspan="2" invisible="not is_stipend">
+                    <strong>Stipend:</strong> this contract has no deductions (no Employee PF, ESI, PT, TDS or Other
+                    Deduction) and no Employer Contributions. Payroll deducts only Loss of Pay for absence.
+                </div>
+            </xpath>
+        </field>
+    </record>
+</odoo>

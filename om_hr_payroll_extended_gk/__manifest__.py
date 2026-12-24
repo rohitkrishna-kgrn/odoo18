@@ -1,6 +1,6 @@
 {
     'name': 'Country Payroll (Payroll Extension)',
-    'version': '18.0.1.34.0',
+    'version': '18.0.1.67.2',
     'category': 'Generic Modules/Human Resources',
     'summary': 'Country-wise payroll batches, quotation-approver approval, '
                'payslip distribution and employee self-service payslips inside Payroll',
@@ -36,10 +36,13 @@ Country-wise payroll inside the existing Payroll application.
         'data/ir_sequence.xml',
         'data/res_bank_data.xml',
         'data/salary_rule_data.xml',
+        'data/structure_type_data.xml',
+        'data/salary_rule_lop_ctc.xml',
         'data/mail_template_data.xml',
         'data/ir_cron.xml',
         'report/report_actions.xml',
         'report/report_templates.xml',
+        'report/report_payslip_employer_pf.xml',
         'wizard/reject_wizard_views.xml',
         'wizard/report_wizard_views.xml',
         'wizard/send_wizard_views.xml',
@@ -49,7 +52,9 @@ Country-wise payroll inside the existing Payroll application.
         'views/payroll_batch_views.xml',
         'views/my_payslip_views.xml',
         'views/hr_employee_views.xml',
+        'views/hr_contract_views.xml',
         'views/res_users_views.xml',
+        'views/res_config_settings_views.xml',
         'views/payroll_core_payslip_views.xml',
         'views/menus.xml',
         'data/payroll_country_data.xml',
@@ -57,6 +62,9 @@ Country-wise payroll inside the existing Payroll application.
     'assets': {
         'web.assets_backend': [
             'om_hr_payroll_extended_gk/static/src/payroll_chatter.scss',
+            'om_hr_payroll_extended_gk/static/src/sheet/payroll_sheet.scss',
+            'om_hr_payroll_extended_gk/static/src/sheet/payroll_sheet.xml',
+            'om_hr_payroll_extended_gk/static/src/sheet/payroll_sheet.js',
         ],
     },
     'installable': True,

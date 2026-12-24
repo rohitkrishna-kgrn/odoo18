@@ -14,6 +14,8 @@ from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError
 from odoo.tools import float_compare, float_round
 
+from odoo.addons.leave_management_rk.models.leave_period import leave_month_anchor
+
 from . import tools
 from .payroll_logs import SEND_STATUS
 from .perf import cached, scoped
@@ -26,7 +28,7 @@ SYSTEM_CTX = 'payroll_country_system_write'
 # twin holding what the Payroll engine produced; a typed value different from
 # it is a manual change (kept across recalculation, audited).
 EDITABLE_FIGURES = {
-    'lop_days': 'LOP Days',
+    'lop_days': 'Loss of Pay Days',
     'basic': 'Basic Salary',
     'hra': 'HRA',
     'other_allowances': 'Other Allowances',
@@ -36,21 +38,109 @@ EDITABLE_FIGURES = {
     'esi': 'ESI',
     'other_deductions': 'Other Deductions',
     'lop_amount': 'LOP Deduction',
+    'pf_employer_eps': 'Employer EPS',
+    'pf_employer_epf': 'Employer EPF',
+    # one per payslip row (Consolidated Sheet): the rule lines Other Allowances /
+    # Other Deductions add up
+    'slip_da': 'Special Allowance (payslip)',
+    'slip_travel': 'Conveyance Allowance (payslip)',
+    'slip_medical': 'Medical Reimbursement (payslip)',
+    'slip_allowance': 'Other Allowance (payslip)',
+    'slip_pt': 'PT (payslip)',
+    'slip_tds': 'TDS (payslip)',
+    'slip_deduction': 'Other Deduction (payslip)',
+    'slip_adhoc': 'Additional Deductions (payslip)',
 }
+# payslip-row figure -> salary rule code it is printed from
+SLIP_ALW_PARTS = {'slip_da': 'DA', 'slip_travel': 'Travel', 'slip_medical': 'Medical', 'slip_allowance': 'ALLOWANCE'}
+SLIP_DED_PARTS = {'slip_pt': 'PT', 'slip_tds': 'TDS', 'slip_deduction': 'DEDUCTION', 'slip_adhoc': 'ADHOC_DED'}
+# typed on a Stipend contract's payroll (Salary Structure Type with No Deductions): refused when not 0 / ticked
+STIPEND_REFUSED = ('epf', 'esi', 'other_deductions', 'pf_employer_eps', 'pf_employer_epf', 'work_from_home',
+                   'contract_pt', 'contract_tds', 'contract_other_deduction') + tuple(SLIP_DED_PARTS)
+SHEET_CTX = 'payroll_sheet'     # Consolidated Sheet: typed values are taken as they are (no checks)
+# Consolidated Sheet columns, in payslip order: (field, heading, group, kind, editable, country)
+# kind: text / date / days / hours / int / bool / money; country: None = every payroll, 'india' / 'dubai' = that one only
+SHEET_COLUMNS = [
+    ('employee_code', 'Employee No.', 'Employee Details', 'text', True, None),
+    ('employee_name', 'Employee Name', 'Employee Details', 'text', True, None),
+    ('company_name', 'Company Name', 'Employee Details', 'text', False, None),
+    ('job_name', 'Designation', 'Employee Details', 'text', True, None),
+    ('joining_date', 'Date of Joining', 'Employee Details', 'date', True, None),
+    ('employee_pan', 'PAN Number', 'Employee Details', 'text', True, 'india'),
+    ('employee_uan', 'UAN Number (PF)', 'Employee Details', 'text', True, 'india'),
+    ('employee_esi_no', 'ESI Number', 'Employee Details', 'text', True, 'india'),
+    ('bank_account', 'Bank Account No.', 'Employee Details', 'text', True, 'india'),
+    ('bank_iban', 'IBAN Number', 'Employee Details', 'text', True, 'dubai'),
+    ('payslip_ref', 'Reference', 'Payslip Details', 'text', False, None),
+    ('total_days', 'Days in Period', 'Payslip Details', 'days', True, None),
+    ('working_days', 'Work Days', 'Payslip Details', 'days', True, None),
+    ('paid_days', 'Paid Days', 'Payslip Details', 'days', True, None),
+    ('lop_days', 'Loss of Pay Days', 'Payslip Details', 'days', True, None),
+    # India, Loss of Pay Reduces the Monthly CTC: the month's salary is split from Revised Monthly CTC
+    ('contract_ctc', 'Monthly CTC', 'Payslip Details', 'money', False, 'india'),
+    ('lop_ctc_amount', 'LOP Deduction on Monthly CTC', 'Payslip Details', 'money', False, 'india'),
+    ('lop_adjusted_ctc', 'Revised Monthly CTC', 'Payslip Details', 'money', False, 'india'),
+    # the employee payroll popup's Attendance and Leave tabs: typed values feed Loss of Pay Days,
+    # which the payslip prints as Work Days / Paid Days / Loss of Pay Days
+    ('present_days', 'Present Days', 'Attendance', 'days', True, None),
+    ('half_days', 'Half Days', 'Attendance', 'days', True, None),
+    ('weekly_off_days', 'Weekly Off Days', 'Attendance', 'days', True, None),
+    ('unpaid_weekly_off_days', 'Unpaid Weekly Offs', 'Attendance', 'days', True, None),
+    ('sandwich_days', 'of which Sandwich', 'Attendance', 'days', False, None),
+    ('public_holidays', 'Public Holidays', 'Attendance', 'days', True, None),
+    ('out_of_contract_days', 'Days Outside Contract', 'Attendance', 'days', True, None),
+    ('late_arrivals', 'Late Arrivals', 'Attendance', 'int', True, None),
+    ('late_deduct_days', 'Late Login Days', 'Attendance', 'days', True, None),
+    ('worked_hours', 'Worked Hours', 'Attendance', 'hours', True, None),
+    ('overtime_hours', 'Overtime Hours', 'Attendance', 'hours', True, None),
+    ('work_from_home', 'Work From Home', 'Attendance', 'bool', True, 'india'),
+    ('min_lop_days', 'Minimum LOP (records)', 'Attendance', 'days', False, None),
+    ('paid_leave_days', 'Paid Leave', 'Leave', 'days', True, None),
+    ('unpaid_leave_days', 'Unpaid Leave', 'Leave', 'days', True, None),
+    ('absent_lop_days', 'Absent Without Leave', 'Leave', 'days', False, None),
+    ('pending_leave_count', 'Leave Awaiting Approval', 'Leave', 'int', False, None),
+    ('basic', 'Basic Salary', 'Earnings', 'money', True, None),
+    ('hra', 'House Rent Allowance', 'Earnings', 'money', True, None),
+    ('slip_da', 'Special Allowance', 'Earnings', 'money', True, None),
+    ('slip_travel', 'Conveyance Allowance', 'Earnings', 'money', True, None),
+    ('slip_medical', 'Medical Reimbursement', 'Earnings', 'money', True, None),
+    ('slip_allowance', 'Other Allowance', 'Earnings', 'money', True, None),
+    ('overtime_amount', 'Overtime Pay', 'Earnings', 'money', True, None),
+    ('other_earnings', 'Other Earnings', 'Earnings', 'money', True, None),
+    ('gross', 'Total Earnings', 'Earnings', 'money', False, None),
+    ('lop_amount', 'Loss of Pay', 'Deductions', 'money', True, None),
+    ('epf', 'Employee Provident Fund', 'Deductions', 'money', True, 'india'),
+    ('esi', 'ESI', 'Deductions', 'money', True, 'india'),
+    ('slip_pt', 'PT', 'Deductions', 'money', True, None),
+    ('slip_tds', 'TDS', 'Deductions', 'money', True, 'india'),
+    ('slip_deduction', 'Other Deduction', 'Deductions', 'money', True, None),
+    ('slip_adhoc', 'Additional Deductions', 'Deductions', 'money', True, None),
+    ('wfh_deduction', 'Work From Home Deduction', 'Deductions', 'money', False, 'india'),
+    ('total_deductions', 'Total Deductions', 'Deductions', 'money', False, None),
+    ('net', 'Net Pay', 'Net Pay', 'money', False, None),
+    # paid by the company on top of the salary (part of the Monthly CTC): never in Deductions / Net
+    ('pf_employer_eps', 'Employer EPS', 'Employer Contributions', 'money', True, 'india'),
+    ('pf_employer_epf', 'Employer EPF', 'Employer Contributions', 'money', True, 'india'),
+    ('esi_employer', 'Employer ESI', 'Employer Contributions', 'money', False, 'india'),
+]
+SHEET_PF_ONLY = {'epf', 'esi', 'wfh_deduction', 'work_from_home', 'pf_employer_eps', 'pf_employer_epf',
+                 'esi_employer', 'slip_tds'}     # India employees only (pf_esi_applies)
+LOP_INPUTS = {'lop_days', 'present_days', 'working_days', 'paid_leave_days', 'absent_days', 'unpaid_leave_days',
+              'unpaid_weekly_off_days', 'late_deduct_days'}
 # Everything else in the employee payroll popup can be typed too. Typed values are
 # kept (manual_keys) when Fetch / Calculate re-read the source records.
 SNAPSHOT_EDITABLE = [
     'employee_name', 'employee_code', 'department_name', 'job_name', 'joining_date', 'employee_status',
-    'work_location', 'work_email',
+    'work_location', 'work_email', 'employee_pan', 'employee_uan', 'employee_esi_no',
     'contract_ref', 'contract_start', 'contract_end', 'contract_state', 'contract_wage', 'contract_basic',
     'structure_name', 'schedule_name', 'window_from', 'window_to',
     'contract_hra', 'contract_da', 'contract_travel', 'contract_medical', 'contract_other_allowance',
-    'contract_pt', 'contract_other_deduction',
+    'contract_pt', 'contract_tds', 'contract_other_deduction',
     'prev_payslip_ref', 'prev_month', 'prev_year', 'prev_basic', 'prev_gross', 'prev_net', 'prev_state',
     'bank_id', 'bank_name', 'bank_holder', 'bank_account', 'bank_iban', 'bank_branch', 'bank_ifsc', 'bank_route',
     'total_days', 'working_days', 'present_days', 'absent_days', 'half_days', 'late_arrivals',
     'late_deduct_days', 'worked_hours', 'overtime_hours', 'weekly_off_days', 'public_holidays',
-    'out_of_contract_days', 'paid_leave_days', 'unpaid_leave_days', 'pending_leave_count', 'leave_detail_ids',
+    'unpaid_weekly_off_days', 'out_of_contract_days', 'paid_leave_days', 'unpaid_leave_days',
     'pf_esi_entry', 'work_from_home',
 ]
 # typed values of these change the pay -> the payslip is recalculated
@@ -59,11 +149,12 @@ CONTRACT_COMPONENTS = {
     'contract_wage': 'wage', 'contract_basic': 'basic_salary', 'contract_hra': 'hra', 'contract_da': 'da',
     'contract_travel': 'travel_allowance', 'contract_medical': 'medical_allowance',
     'contract_other_allowance': 'other_allowance', 'contract_pt': 'pt_amount',
-    'contract_other_deduction': 'other_deduction',
+    'contract_tds': 'tds_amount', 'contract_other_deduction': 'other_deduction',
 }
 CALC_KEYS = set(CONTRACT_COMPONENTS) | {'pf_esi_entry', 'contract_start', 'contract_end', 'window_from', 'window_to',
              'total_days', 'working_days', 'present_days', 'absent_days', 'paid_leave_days', 'unpaid_leave_days',
-             'late_deduct_days', 'work_from_home', 'weekly_off_days', 'public_holidays', 'contract_state', 'structure_name', 'schedule_name'}
+             'late_deduct_days', 'work_from_home', 'weekly_off_days', 'public_holidays', 'unpaid_weekly_off_days',
+             'contract_state', 'structure_name', 'schedule_name'}
 # Line value -> (source record, field) it comes from. Typing one of these in the
 # popup writes it to the Employee / Contract (never a manual override), and a change
 # made on the Employee / Contract refreshes every open payroll line, so the payroll
@@ -77,6 +168,9 @@ SYNC_FIELDS = {
     'joining_date': ('employee', 'doj'),
     'work_location': ('employee', 'work_location_id'),
     'work_email': ('employee', 'work_email'),
+    'employee_pan': ('employee', 'pan_no'),
+    'employee_uan': ('employee', 'uan_pf_no'),
+    'employee_esi_no': ('employee', 'esi_no'),
     'bank_id': ('employee', 'payroll_bank_id'),
     'bank_name': ('employee', 'payroll_bank_name'),
     'bank_holder': ('employee', 'payroll_bank_holder'),
@@ -102,6 +196,9 @@ WORKED_CODES = {'total_days': 'WORK100', 'present_days': 'PRESENT', 'weekly_off_
                 'public_holidays': 'PH'}
 FREE_FIELDS = {'note', 'send_selected'}
 EDITABLE_STATES = ('draft', 'calculated', 'rejected', 'resubmit')
+# submitted to the manager / HR but not decided yet: the employee's payroll is on hold
+# (a Draft leave was never submitted, Rejected / Cancelled are decided)
+PENDING_LEAVE_STATES = ('waiting_manager', 'manager_approved')
 
 # worked-days / input line fields compared before rewriting a payslip's lines
 WORKED_ROW = ('code', 'name', 'sequence', 'number_of_days', 'number_of_hours', 'contract_id')
@@ -110,8 +207,14 @@ INPUT_ROW = ('code', 'name', 'contract_id')
 OT_CODE = 'PAYROLL_OT'
 OTHER_EARN_CODE = 'PAYROLL_OTHER_EARN'
 WFH_CODE = 'PAYROLL_WFH'
+ER_EPS_CODE = 'PAYROLL_ER_EPS'      # Employer EPS (Company Contribution): deducted from Net, like EPF
+ER_EPF_CODE = 'PAYROLL_ER_EPF'      # Employer EPF (Company Contribution): deducted from Net, like EPF
+ER_ESI_CODE = 'PAYROLL_ER_ESI'      # Employer ESI 3.25% (Company Contribution): deducted from Net, like ESI
+ER_CODES = (ER_EPS_CODE, ER_EPF_CODE, ER_ESI_CODE)
 WFH_DAYS = 30           # fixed 30-day basis, whatever the days in the month
 LOP_CODES = ('LOP', 'LATE_LOGIN_DED', 'SICK_HALF_PAY')
+# Dubai Sick Leave worked-day lines: days 1-15 / 16-45 / beyond 45 of the leave year
+SICK_CODES = ('SICK_FULL_PAY_DAYS', 'SICK_HALF_PAY_DAYS', 'SICK_BEYOND_DAYS')
 DUBAI_TZ = timezone('Asia/Dubai')
 
 
@@ -163,6 +266,9 @@ class PayrollCountryLine(models.Model):
     work_email = fields.Char(string='Employee Email')
     leave_country = fields.Char(string='Leave Location')
     employee_user_id = fields.Many2one('res.users', string='Employee User')
+    employee_pan = fields.Char(string='PAN Number')
+    employee_uan = fields.Char(string='UAN Number (PF)')
+    employee_esi_no = fields.Char(string='ESI Number')
 
     # ---- contract snapshot
     contract_ref = fields.Char(string='Contract Reference')
@@ -170,7 +276,16 @@ class PayrollCountryLine(models.Model):
     contract_end = fields.Date(string='Contract End')
     contract_state = fields.Char(string='Contract Status')
     contract_wage = fields.Monetary(string='Contract Wage')
+    # the contract's Employer Contributions (Salary Information), printed on the payslip
+    contract_er_eps = fields.Monetary(string='Contract Employer EPS')
+    contract_er_epf = fields.Monetary(string='Contract Employer EPF')
+    contract_er_esi = fields.Monetary(string='Contract Employer ESI')
+    contract_ctc = fields.Monetary(string='Monthly CTC', help="The contract's Monthly CTC (Wage + Employer "
+                                   "Contributions) when the payroll was calculated: printed on the payslip.")
     contract_basic = fields.Monetary(string='Contract Basic Salary')
+    # India, Loss of Pay Reduces the Monthly CTC: this month's figures (from the payslip)
+    lop_ctc_amount = fields.Float(related='payslip_id.lop_ctc_amount', string='LOP Deduction on Monthly CTC')
+    lop_adjusted_ctc = fields.Float(related='payslip_id.lop_adjusted_ctc', string='Revised Monthly CTC')
     structure_name = fields.Char(string='Salary Structure')
     schedule_name = fields.Char(string='Working Schedule')
     contract_components = fields.Text(string='Salary Components (old summary)')  # no longer shown
@@ -180,8 +295,11 @@ class PayrollCountryLine(models.Model):
     contract_medical = fields.Monetary(string='Medical Reimbursement')
     contract_other_allowance = fields.Monetary(string='Other Allowance')
     contract_esi = fields.Monetary(string='ESI (contract)', readonly=True,
-                                   help="Not deducted as such. Formula mode: non-zero = ESI applies to this employee.")
+                                   help="ESI on the employee's contract: 0.75% of the wage, or the amount typed there, which India "
+                                        "Payroll then deducts as it is every month.")
     contract_pt = fields.Monetary(string='PT (Professional Tax)')
+    contract_tds = fields.Monetary(string='TDS (Tax Deducted at Source)',
+                                   help="India only: the contract's monthly TDS. Deducted only when filled in.")
     contract_other_deduction = fields.Monetary(string='Other Deduction')
     contract_epf = fields.Monetary(string='Employee Provident Fund (contract)', readonly=True,
                                    help="Not deducted as such. Formula mode: non-zero = PF applies to this employee.")
@@ -202,19 +320,27 @@ class PayrollCountryLine(models.Model):
     working_days = fields.Float(string='Working Days', digits=(16, 2))
     present_days = fields.Float(string='Present Days', digits=(16, 2))
     absent_days = fields.Float(string='Absent Days', digits=(16, 2),
-                               help="Working days not present and not on paid leave. Shown only: absent days are "
-                                    "not deducted (LOP = Late Login Days + Unpaid Leave).")
+                               help="Working days not present and not on paid leave (approved unpaid leave included). "
+                                    "With 'Absent Without Leave = Loss of Pay' (default) they are all Loss of Pay.")
     half_days = fields.Float(string='Half Days', digits=(16, 2))
     late_arrivals = fields.Integer(string='Late Arrivals')
     late_deduct_days = fields.Float(string='Late Login Days', digits=(16, 2),
-                                    help="Half a day for every late login past the grace days. Deducted: "
-                                         "LOP Days = Late Login Days + Unpaid Leave.")
+                                    help="Half a day for every late login past the grace days. Added to Loss of Pay Days "
+                                         "automatically (Late Login Days + Unpaid Leave + Unpaid Weekly Offs).")
     worked_hours = fields.Float(string='Worked Hours', digits=(16, 2))
     work_from_home = fields.Boolean(
         string='Work From Home', tracking=True,
         help="India: deducts the Work From Home Deduction (Gross / 30 x 4% x 30) from this month's salary.")
     overtime_hours = fields.Float(string='Overtime Hours', digits=(16, 2))
-    weekly_off_days = fields.Float(string='Weekly Off Days', digits=(16, 2))
+    weekly_off_days = fields.Float(string='Weekly Off Days', digits=(16, 2),
+                                   help="Paid weekly offs. With the weekly-off rules on (Leave > Leave & Weekly Off > "
+                                        "Weekly Off Policy) only eligible weekly offs are paid.")
+    unpaid_weekly_off_days = fields.Float(
+        string='Unpaid Weekly Offs', digits=(16, 2), tracking=True,
+        help="Weekly offs not earned: fewer than the minimum working days in that week, or sandwich leave. "
+             "Deducted: Loss of Pay Days = Late Login Days + Unpaid Leave + Unpaid Weekly Offs.")
+    sandwich_days = fields.Float(string='of which Sandwich', digits=(16, 2), readonly=True)
+    weekly_off_detail = fields.Text(string='Weekly-Off Detail', readonly=True)
     public_holidays = fields.Float(string='Public Holidays', digits=(16, 2))
     out_of_contract_days = fields.Float(string='Days Outside Contract', digits=(16, 2),
                                         help="Days of the period before joining / after leaving: unpaid.")
@@ -222,13 +348,33 @@ class PayrollCountryLine(models.Model):
     # ---- leave
     paid_leave_days = fields.Float(string='Paid Leave', digits=(16, 2))
     unpaid_leave_days = fields.Float(string='Unpaid Leave', digits=(16, 2),
-                                     help="Approved Unpaid (Loss of Pay type) leave. Deducted: "
-                                          "LOP Days = Late Login Days + Unpaid Leave.")
+                                     help="Approved unpaid leave: Loss of Pay type, days beyond the balance and "
+                                          "rejected leave not attended. Deducted as Loss of Pay.")
+    absent_lop_days = fields.Float(
+        string='Absent Without Leave', digits=(16, 2), readonly=True,
+        help="Working days with no attendance and no approved leave (Absent Days less the unpaid leave already "
+             "in them): Loss of Pay until a leave is applied for and approved for them (Payroll setting "
+             "'Absent Without Leave = Loss of Pay').")
+    min_lop_days = fields.Float(
+        string='Minimum Loss of Pay Days', digits=(16, 2), readonly=True,
+        help="Loss of Pay backed by the records, read from Attendance and Leave at Fetch / Recalculate: "
+             "Absent Without Leave + approved unpaid leave + unpaid weekly offs. For information only: Loss of Pay "
+             "Days can be typed lower (Present Days then goes up by the same number of days).")
     leave_detail_ids = fields.One2many('payroll.country.line.leave', 'line_id', string='Approved Leave')
-    pending_leave_count = fields.Integer(string='Leave Awaiting Approval')
+    pending_leave_count = fields.Integer(
+        string='Leave Awaiting Approval', readonly=True,
+        help="Leave requests in this payroll period submitted but not yet approved or rejected in Leave. "
+             "While there is one, this employee is ON HOLD: not calculated, and the payroll cannot be "
+             "submitted or approved until the leave is decided (then Recalculate) or the employee is "
+             "removed from this payroll.")
 
     # ---- salary (final values = what the payslip carries)
-    lop_days = fields.Float(string='LOP Days', digits=(16, 2), tracking=True)
+    lop_days = fields.Float(
+        string='Loss of Pay Days', digits=(16, 2), tracking=True,
+        help="Filled in automatically: Late Login Days + Unpaid Leave + Absent Without Leave (working days "
+             "with no attendance and no approved leave) + Unpaid Weekly Offs, so Present + Paid Leave + Loss of "
+             "Pay (late logins aside) = Working Days. Type a different number to override it. Drives the LOP "
+             "Deduction.")
     basic = fields.Monetary(string='Basic Salary', tracking=True)
     hra = fields.Monetary(string='HRA', tracking=True)
     other_allowances = fields.Monetary(string='Other Allowances', tracking=True)
@@ -239,6 +385,36 @@ class PayrollCountryLine(models.Model):
     esi = fields.Monetary(string='ESI', tracking=True,
                           help="India employees only: Salary Administration formula, or a typed amount. Always 0 for everyone else.")
     lop_amount = fields.Monetary(string='LOP Deduction')
+    slip_da = fields.Monetary(string='Special Allowance (payslip)')
+    slip_travel = fields.Monetary(string='Conveyance Allowance (payslip)')
+    slip_medical = fields.Monetary(string='Medical Reimbursement (payslip)')
+    slip_allowance = fields.Monetary(string='Other Allowance (payslip)')
+    slip_pt = fields.Monetary(string='PT (payslip)')
+    slip_tds = fields.Monetary(string='TDS (payslip)')
+    slip_deduction = fields.Monetary(string='Other Deduction (payslip)')
+    slip_adhoc = fields.Monetary(string='Additional Deductions (payslip)')
+    calc_slip_da = fields.Monetary(string='Calculated Special Allowance')
+    calc_slip_travel = fields.Monetary(string='Calculated Conveyance Allowance')
+    calc_slip_medical = fields.Monetary(string='Calculated Medical Reimbursement')
+    calc_slip_allowance = fields.Monetary(string='Calculated Other Allowance')
+    calc_slip_pt = fields.Monetary(string='Calculated PT')
+    calc_slip_tds = fields.Monetary(string='Calculated TDS')
+    calc_slip_deduction = fields.Monetary(string='Calculated Other Deduction')
+    calc_slip_adhoc = fields.Monetary(string='Calculated Additional Deductions')
+    paid_days = fields.Float(string='Paid Days', digits=(16, 2), compute='_compute_paid_days',
+                             inverse='_inverse_paid_days', readonly=False,
+                             help="As on the payslip: Work Days (Working Days) - Loss of Pay Days. Typing it sets "
+                                  "Loss of Pay Days.")
+    lop_typed = fields.Boolean(
+        compute='_compute_lop_typed', readonly=False,
+        help="Screen only: Loss of Pay Days was just typed and moved Present Days, so the Present Days "
+             "onchange that follows must not work Loss of Pay out again.")
+    lop_floor_waived = fields.Boolean(
+        string='Loss of Pay typed in the Consolidated Sheet', readonly=True, copy=False,
+        help="Loss of Pay Days were typed in the Consolidated Sheet, where values are taken as typed: "
+             "the record-based minimum does not apply to this employee. Reset Manual Changes restores it.")
+    sheet_saved_on = fields.Datetime(string='Saved as Draft', readonly=True, copy=False)
+    sheet_saved_by = fields.Many2one('res.users', string='Saved By', readonly=True, copy=False)
     other_deductions = fields.Monetary(string='Other Deductions', tracking=True,
                                        help="Contract / typed other deductions. The Work From Home Deduction is "
                                             "added on top of them (Total Other Deductions).")
@@ -252,7 +428,7 @@ class PayrollCountryLine(models.Model):
     pf_epf_rate = fields.Float(string='EPF %', digits=(16, 2))
 
     # ---- engine values (before manual changes)
-    calc_lop_days = fields.Float(string='Calculated LOP Days', digits=(16, 2))   # LOP before a typed value
+    calc_lop_days = fields.Float(string='Calculated Loss of Pay Days', digits=(16, 2))   # LOP before a typed value
     calc_basic = fields.Monetary(string='Calculated Basic')
     calc_hra = fields.Monetary(string='Calculated HRA')
     calc_other_allowances = fields.Monetary(string='Calculated Other Allowances')
@@ -261,15 +437,42 @@ class PayrollCountryLine(models.Model):
     calc_epf = fields.Monetary(string='Calculated EPF')     # formula value (0 in manual mode)
     calc_esi = fields.Monetary(string='Calculated ESI')     # formula value (0 in manual mode)
     pf_wage = fields.Monetary(string='PF Wage', readonly=True,
-                              help="min(PF wage % x salary after LOP, PF wage cap) - Salary Administration formula.")
+                              help="The month's Basic Salary up to the PF wage cap (25,000): Employee EPF 12%, Employer EPS "
+                                   "8.33% and Employer EPF 3.67% are taken on it.")
     esi_wage = fields.Monetary(string='ESI Wage', readonly=True,
                                help="Gross earnings after LOP when ESI applies (wage within the ESI limit).")
     pf_employer = fields.Monetary(string='PF Employer Share', readonly=True)
-    esi_employer = fields.Monetary(string='ESI Employer Share', readonly=True)
+    esi_employer = fields.Monetary(string='Employer ESI', readonly=True,
+                                   help="Employer ESI: 3.25% of the ESI wage (salary after LOP), rounded up, when the "
+                                        "employee ESI is deducted. An Employer Contribution: printed separately on "
+                                        "the payslip, never deducted from the salary.")
+    pf_employer_eps = fields.Monetary(string='Employer EPS', tracking=True,
+                                      help="Employer pension share: 8.33% of the PF wage (the same base as the "
+                                           "employee EPF), rounded up, or the amount typed on the contract. Can be "
+                                           "typed here for this month. An Employer Contribution (part of the Monthly CTC), "
+                                           "never deducted from the salary.")
+    pf_employer_epf = fields.Monetary(string='Employer EPF', tracking=True,
+                                      help="Employer PF: 12% of the PF wage (rounded up) minus Employer EPS = 3.67%, "
+                                           "or the amount typed on the contract. Can be typed here for this month. "
+                                           "An Employer Contribution (part of the Monthly CTC), never deducted from "
+                                           "the salary.")
+    calc_pf_employer_eps = fields.Monetary(string='Calculated Employer EPS')
+    calc_pf_employer_epf = fields.Monetary(string='Calculated Employer EPF')
+    contract_esi_applicable = fields.Selection(related='contract_id.esi_applicable', string='ESI Applicable')
+    esi_covered = fields.Boolean(
+        string='ESI Covered This Month', readonly=True, index=True,
+        help="ESI deducted this month: the salary after LOP was within the ESI limit (21,000), or the "
+             "employee was already covered in an earlier month of the same ESI term (April - September, "
+             "October - March), which keeps ESI on until the term ends.")
+    esi_status = fields.Char(string='ESI Status', readonly=True)
     pf_esi_applies = fields.Boolean(string='PF / ESI Apply', readonly=True,
                                     help="PF and ESI are for India employees only (Leave Location = India). "
                                          "For everyone else EPF / ESI are always 0 and cannot be typed.")
     pf_esi_mode = fields.Selection(related='payroll_country_id.pf_esi_mode', string='Country PF / ESI Default')
+    is_stipend = fields.Boolean(
+        related='contract_id.structure_type_id.no_deductions', string='Stipend (No Deductions)',
+        help="The contract's Salary Structure Type has No Deductions (Stipend): no PF, ESI, PT, TDS, Work From "
+             "Home or other deduction and no Employer Contributions. Only Loss of Pay for absence is deducted.")
     pf_esi_entry = fields.Selection([
         ('formula', 'Formula'),
         ('manual', 'Manual'),
@@ -278,6 +481,17 @@ class PayrollCountryLine(models.Model):
              "Manual: EPF / ESI are typed; switching to Manual keeps the current amounts to edit.")
     calc_other_deductions = fields.Monetary(string='Calculated Other Deductions')
     calc_lop_amount = fields.Monetary(string='Calculated LOP Deduction')
+    # Dubai Sick Leave split of this period, read from the line's payslip (days 1-15 full pay,
+    # 16-45 half pay, beyond 45 per Payroll Settings - counted over the leave year)
+    sick_full_pay_days = fields.Float(string='Sick Leave Full Pay Days', compute='_compute_sick_split',
+                                      digits=(16, 2))
+    sick_half_pay_days = fields.Float(string='Sick Leave Half Pay Days', compute='_compute_sick_split',
+                                      digits=(16, 2))
+    sick_beyond_days = fields.Float(string='Sick Leave Days beyond 45', compute='_compute_sick_split',
+                                    digits=(16, 2))
+    sick_deduction = fields.Monetary(string='Sick Leave Deduction', compute='_compute_sick_split',
+                                     help="Unpaid part of this period's Dubai Sick Leave days. Included in "
+                                          "LOP Deduction.")
     manual_keys = fields.Char(default=',', copy=False,
                               help="Comma list of figures typed by a Payroll Officer.")
     has_manual = fields.Boolean(compute='_compute_has_manual', string='Manually Changed')
@@ -342,8 +556,52 @@ class PayrollCountryLine(models.Model):
         for line in self:
             line.gross = line.basic + line.hra + line.other_allowances + line.overtime_amount + line.other_earnings
             line.total_other_deductions = line.other_deductions + line.wfh_deduction
+            # Employer EPS / EPF / ESI are Employer Contributions (on top of the salary), not deductions
             line.total_deductions = line.epf + line.esi + line.lop_amount + line.total_other_deductions
             line.net = line.gross - line.total_deductions
+
+    @api.depends('working_days', 'lop_days')
+    def _compute_paid_days(self):
+        for line in self:
+            line.paid_days = float_round(max((line.working_days or 0.0) - (line.lop_days or 0.0), 0.0), 2)
+
+    def _inverse_paid_days(self):
+        pass
+
+    def _compute_lop_typed(self):
+        self.lop_typed = False
+
+    def _present_after_lop_change(self, delta, vals=None):
+        """Present Days once Loss of Pay Days moves by -delta: delta fewer LOP days = delta more
+        present days (and the other way round), between 0 and Working Days - Paid Leave."""
+        self.ensure_one()
+        vals = vals or {}
+        get = lambda key: float(vals.get(key, self[key]) or 0.0)
+        cap = max(get('working_days') - get('paid_leave_days'), 0.0)
+        return float_round(min(max(get('present_days') + delta, 0.0), cap), 2)                # write() turns typed Paid Days into Loss of Pay Days
+
+    @api.onchange('paid_days')
+    def _onchange_paid_days(self):
+        for line in self:
+            lop = float_round(max((line.working_days or 0.0) - (line.paid_days or 0.0), 0.0), 2)
+            if float_compare(lop, line.lop_days, precision_digits=2):
+                line.lop_days = lop
+
+    # Consolidated Sheet: a payslip row typed -> Other Allowances / Other Deductions (their sum,
+    # which Gross / Net use) follow on screen at once; Save recalculates the payslip
+    @api.onchange(*SLIP_ALW_PARTS)
+    def _onchange_slip_alw_parts(self):
+        for line in self:
+            old = line._origin
+            line.other_allowances = (old.other_allowances or 0.0) + sum(
+                (line[k] or 0.0) - (old[k] or 0.0) for k in SLIP_ALW_PARTS)
+
+    @api.onchange(*SLIP_DED_PARTS)
+    def _onchange_slip_ded_parts(self):
+        for line in self:
+            old = line._origin
+            line.other_deductions = (old.other_deductions or 0.0) + sum(
+                (line[k] or 0.0) - (old[k] or 0.0) for k in SLIP_DED_PARTS)
 
     @api.depends('payslip_id.number', 'payslip_id.name')
     def _compute_payslip_ref(self):
@@ -368,7 +626,8 @@ class PayrollCountryLine(models.Model):
     @api.onchange('work_from_home')
     def _onchange_work_from_home(self):
         for line in self:
-            line.wfh_deduction = line._wfh_amount(line.gross) if line.work_from_home and line.pf_esi_applies else 0.0
+            line.wfh_deduction = line._wfh_amount(line.gross) \
+                if line.work_from_home and line.pf_esi_applies and not line.is_stipend else 0.0
 
     def _wfh_amount(self, gross):
         """Daily Gross = Gross / 30; daily deduction = daily Gross x WFH %; monthly = daily x 30."""
@@ -412,26 +671,70 @@ class PayrollCountryLine(models.Model):
         for line in self:
             line.absent_days = max(float_round(line.working_days - line.present_days - line.paid_leave_days, 2), 0.0)
 
-    # LOP Days = Late Login Days + Unpaid Leave (absent days are never deducted)
-    @api.onchange('late_deduct_days', 'unpaid_leave_days')
+    # LOP Days = Late Login Days + the larger of Unpaid Leave / Absent Days + Unpaid Weekly Offs
+    # (absent days only when the payroll's 'Absent Without Leave = Loss of Pay' is ticked)
+    # Absent Days is not on the popup: it is worked out here from Working / Present / Paid Leave
+    @api.onchange('late_deduct_days', 'unpaid_leave_days', 'unpaid_weekly_off_days', 'absent_days',
+                  'present_days', 'working_days', 'paid_leave_days')
     def _onchange_lop_sources(self):
         for line in self:
-            if 'lop_days' not in line._manual():
-                line.lop_days = line._policy_lop_days(line.late_deduct_days, line.unpaid_leave_days)
+            absent = max(float_round(line.working_days - line.present_days - line.paid_leave_days, 2), 0.0)
+            line.absent_days = absent
+            line.absent_lop_days = line._absent_lop(absent, line.unpaid_leave_days)
+            if line.lop_typed:
+                line.lop_typed = False      # Present Days was moved by the typed LOP: keep the typed LOP
+            elif 'lop_days' not in line._manual():
+                line.lop_days = line._policy_lop_days(line.late_deduct_days, line.unpaid_leave_days,
+                                                      line.unpaid_weekly_off_days, absent)
 
-    # LOP Deduction follows LOP Days on screen at once (Save recalculates it through the rules)
+    # LOP Deduction follows LOP Days on screen at once (Save recalculates it through the rules), and
+    # Present Days takes up the difference: fewer LOP days = more present days. No minimum: Loss of Pay
+    # Days is taken as typed.
     @api.onchange('lop_days')
     def _onchange_lop_days(self):
         for line in self:
             if 'lop_amount' not in line._manual():
                 line.lop_amount = line._lop_amount_preview(line.lop_days)
+            # LOP Days shown before this typing: worked out from the attendance / leave on screen,
+            # or the saved typed value
+            if 'lop_days' in line._manual():
+                shown = float(line._origin.lop_days or 0.0)
+            else:
+                absent = max(float_round(line.working_days - line.present_days - line.paid_leave_days, 2), 0.0)
+                shown = line._policy_lop_days(line.late_deduct_days, line.unpaid_leave_days,
+                                              line.unpaid_weekly_off_days, absent)
+            present = line._present_after_lop_change(shown - float(line.lop_days or 0.0))
+            if float_compare(present, line.present_days, precision_digits=2):
+                line.present_days = present
+                line.lop_typed = True
+
+    def _lop_in_ctc(self):
+        """India with Loss of Pay Reduces the Monthly CTC (Payroll Country): LOP comes off the Monthly CTC the
+        salary is split from, not as a Loss of Pay deduction."""
+        self.ensure_one()
+        return bool(self.pf_esi_applies and self.payroll_country_id.lop_reduces_ctc and self.contract_ctc)
 
     def _lop_amount_preview(self, lop_days):
-        """Loss of Pay rule arithmetic: contract wage / days in period x LOP days."""
+        """Loss of Pay rule arithmetic: contract wage / days in period x LOP days, plus the
+        Dubai Sick Leave Deduction, which LOP Deduction also carries. India with Loss of Pay Reduces the
+        Monthly CTC: no Loss of Pay deduction (the earnings are split from the Revised Monthly CTC)."""
         self.ensure_one()
         if not self.total_days:
             return 0.0
-        return float_round((self.contract_wage or 0.0) / self.total_days * (lop_days or 0.0), 2)
+        if self._lop_in_ctc():
+            return float_round(self.sick_deduction, 2)
+        return float_round((self.contract_wage or 0.0) / self.total_days * (lop_days or 0.0)
+                           + self.sick_deduction, 2)
+
+    @api.depends('payslip_id.worked_days_line_ids.number_of_days', 'payslip_id.line_ids.total')
+    def _compute_sick_split(self):
+        for line in self:
+            slip = line.sudo().payslip_id
+            days = {w.code: w.number_of_days for w in slip.worked_days_line_ids}
+            line.sick_full_pay_days = days.get('SICK_FULL_PAY_DAYS', 0.0)
+            line.sick_half_pay_days = days.get('SICK_HALF_PAY_DAYS', 0.0)
+            line.sick_beyond_days = days.get('SICK_BEYOND_DAYS', 0.0)
+            line.sick_deduction = abs(sum(slip.line_ids.filtered(lambda l: l.code == 'SICK_HALF_PAY').mapped('total')))
 
     def _manual(self):
         return {k for k in (self.manual_keys or '').split(',') if k}
@@ -452,6 +755,21 @@ class PayrollCountryLine(models.Model):
     def write(self, vals):
         if self.env.context.get(SYSTEM_CTX):
             return super().write(vals)
+        if 'lop_typed' in vals:
+            vals = {k: v for k, v in vals.items() if k != 'lop_typed'}      # screen-only helper
+            if not vals:
+                return True
+        if 'paid_days' in vals:
+            # Paid Days = Work Days (Working Days) - Loss of Pay Days (payslip): typed -> Loss of Pay Days
+            vals = dict(vals)
+            paid = float(vals.pop('paid_days') or 0.0)
+            if 'lop_days' not in vals:
+                for line in self:
+                    working = float(vals.get('working_days', line.working_days) or 0.0)
+                    line.write(dict(vals, lop_days=float_round(max(working - paid, 0.0), 2)))
+                return True
+            if not vals:
+                return True
         keys = set(vals)
         editable = set(EDITABLE_FIGURES) | set(SNAPSHOT_EDITABLE)
         edited = keys & editable
@@ -471,10 +789,32 @@ class PayrollCountryLine(models.Model):
                                     % (line.employee_name, dict(line.batch_id._fields['state']._description_selection(self.env))[line.batch_id.state]))
         if not edited:
             return super().write(vals)
-        if keys & {'epf', 'esi', 'pf_esi_entry'}:
+        if keys & {'epf', 'esi', 'pf_esi_entry', 'pf_employer_eps', 'pf_employer_epf'}:
             for line in self:
                 if not line.pf_esi_applies:
                     raise UserError(_("%s: PF and ESI apply to India employees only.") % line.employee_name)
+        if 'esi' in keys:
+            # ESI is locked for the contribution period: a typed amount can be adjusted, but ESI cannot be
+            # removed (0) for an applicable employee nor added for one who is not
+            typed = float(vals.get('esi') or 0.0)
+            for line in self.filtered(lambda l: l.pf_esi_applies and not l.is_stipend):
+                line_s = line.sudo()
+                period = line_s._esi_period()
+                applicable = period.applicable and (line_s.contract_id.esi_applicable or 'auto') == 'auto'
+                if applicable and not typed:
+                    raise UserError(_("%(name)s is ESI applicable for %(period)s: ESI cannot be removed until the "
+                                      "period ends.", name=line.employee_name, period=period.period_label))
+                if not applicable and typed:
+                    raise UserError(_("%(name)s is not ESI applicable for %(period)s: no ESI can be deducted in "
+                                      "this period.", name=line.employee_name, period=period.period_label))
+        if keys & {'slip_tds', 'contract_tds'} and (vals.get('slip_tds') or vals.get('contract_tds')):
+            for line in self:
+                if not line.pf_esi_applies:
+                    raise UserError(_("%s: TDS applies to India employees only.") % line.employee_name)
+        if any(vals.get(k) for k in STIPEND_REFUSED) or vals.get('pf_esi_entry') == 'manual':
+            for line in self.filtered('is_stipend'):
+                raise UserError(_("%(name)s has a %(type)s contract: no deductions can be made.",
+                                  name=line.employee_name, type=line.sudo().contract_id.structure_type_id.name))
         if vals.get('work_from_home'):
             for line in self:
                 if not line.pf_esi_applies:
@@ -484,22 +824,45 @@ class PayrollCountryLine(models.Model):
             line._check_officer()
             manual = line._manual()
             line_vals = dict(vals)
+            if 'lop_days' in vals and not (LOP_INPUTS - {'lop_days'}) & set(vals):
+                # Loss of Pay Days typed alone (no attendance / leave value with it, which would explain
+                # the new LOP): Present Days takes up the difference
+                delta = float(line.lop_days or 0.0) - float(vals['lop_days'] or 0.0)
+                present = line._present_after_lop_change(delta, vals)
+                if float_compare(present, line.present_days, precision_digits=2):
+                    line_vals['present_days'] = present
             if 'absent_days' in vals and 'present_days' not in vals:
                 # absent days are what is left of the working days: typed absences move present days
                 working = vals.get('working_days', line.working_days)
                 paid = vals.get('paid_leave_days', line.paid_leave_days)
                 line_vals['present_days'] = max(float(working or 0) - float(paid or 0)
                                                 - float(vals['absent_days'] or 0), 0.0)
+            elif 'absent_days' not in vals and {'present_days', 'working_days', 'paid_leave_days'} & set(line_vals):
+                # Absent Days is no longer on the popup (Loss of Pay Days took its place):
+                # keep it equal to what is left of the working days for the list and reports
+                line_vals['absent_days'] = max(float_round(
+                    float(line_vals.get('working_days', line.working_days) or 0)
+                    - float(line_vals.get('present_days', line.present_days) or 0)
+                    - float(line_vals.get('paid_leave_days', line.paid_leave_days) or 0), 2), 0.0)
+            if {'absent_days', 'unpaid_leave_days'} & set(line_vals):
+                line_vals['absent_lop_days'] = line._absent_lop(
+                    float(line_vals.get('absent_days', line.absent_days) or 0),
+                    float(line_vals.get('unpaid_leave_days', line.unpaid_leave_days) or 0))
             if ('lop_days' in line_vals and 'lop_days' not in manual
-                    and {'late_deduct_days', 'unpaid_leave_days'} & set(line_vals)
+                    and {'late_deduct_days', 'unpaid_leave_days', 'unpaid_weekly_off_days', 'absent_days',
+                         'present_days', 'working_days', 'paid_leave_days'} & set(line_vals)
                     and not float_compare(float(line_vals['lop_days'] or 0),
                                           line._policy_lop_days(line_vals.get('late_deduct_days', line.late_deduct_days),
-                                                                line_vals.get('unpaid_leave_days', line.unpaid_leave_days)),
+                                                                line_vals.get('unpaid_leave_days', line.unpaid_leave_days),
+                                                                line_vals.get('unpaid_weekly_off_days',
+                                                                              line.unpaid_weekly_off_days),
+                                                                line_vals.get('absent_days', line.absent_days)),
                                           precision_digits=2)):
                 # LOP Days filled on screen from Late Login + Unpaid Leave (onchange): not a typed LOP
                 line_vals.pop('lop_days')
             if ('lop_amount' in line_vals and 'lop_amount' not in manual
-                    and {'lop_days', 'late_deduct_days', 'unpaid_leave_days'} & set(vals)
+                    and {'lop_days', 'late_deduct_days', 'unpaid_leave_days', 'unpaid_weekly_off_days',
+                         'absent_days', 'present_days', 'working_days', 'paid_leave_days'} & set(vals)
                     and not float_compare(float(line_vals['lop_amount'] or 0),
                                           line._lop_amount_preview(float(vals.get('lop_days', line.lop_days) or 0)),
                                           precision_digits=2)):
@@ -507,6 +870,19 @@ class PayrollCountryLine(models.Model):
                 line_vals.pop('lop_amount')
             if vals.get('bank_id') and 'bank_name' not in vals:
                 line_vals['bank_name'] = self.env['res.bank'].sudo().browse(vals['bank_id']).name
+            if self.env.context.get(SHEET_CTX) and LOP_INPUTS & set(vals):
+                line_vals['lop_floor_waived'] = True      # Loss of Pay follows what was typed
+                if 'lop_days' not in vals:
+                    # attendance / leave typed after Loss of Pay Days: Loss of Pay follows them again
+                    # (the last one typed wins, as on the sheet's own preview)
+                    manual.discard('lop_days')
+            # a payslip row and the total it is part of: the last one typed wins
+            for parts, total in ((SLIP_ALW_PARTS, 'other_allowances'), (SLIP_DED_PARTS, 'other_deductions')):
+                if set(line_vals) & set(parts):
+                    line_vals.pop(total, None)        # follows the rows (onchange preview)
+                    manual.discard(total)
+                elif total in line_vals:
+                    manual -= set(parts)
             entry = line_vals.get('pf_esi_entry') or line.pf_esi_entry
             if ({'epf', 'esi'} & set(vals)) and entry == 'formula':
                 entry = line_vals['pf_esi_entry'] = 'manual'      # typing an amount = manual entry
@@ -565,7 +941,10 @@ class PayrollCountryLine(models.Model):
                                  'synced_to': (_('Employee') if SYNC_FIELDS[key][0] == 'employee' else _('Contract'))
                                  if key in synced else False})
             line_vals['manual_keys'] = ',' + ','.join(sorted(manual)) + ','
-            super(PayrollCountryLine, line.sudo().with_context(**{SYSTEM_CTX: True})).write(line_vals)
+            ctx = {SYSTEM_CTX: True}
+            if self.env.context.get(SHEET_CTX):
+                ctx['tracking_disable'] = True      # sheet_save notes every typed cell itself: no second note
+            super(PayrollCountryLine, line.sudo().with_context(**ctx)).write(line_vals)
             if logs:
                 self.env['payroll.country.change.log'].sudo().create(logs)
             if synced:
@@ -689,7 +1068,7 @@ class PayrollCountryLine(models.Model):
                 raise UserError(_("The batch is locked."))
             line._check_officer()
             manual = line._manual()
-            if not manual and line.pf_esi_entry == line.payroll_country_id.pf_esi_mode:
+            if not manual and not line.lop_floor_waived and line.pf_esi_entry == line.payroll_country_id.pf_esi_mode:
                 continue
             self.env['payroll.country.change.log'].sudo().create([{
                 'line_id': line.id, 'field_name': key,
@@ -697,7 +1076,7 @@ class PayrollCountryLine(models.Model):
                 'old_value': line._fmt(line.sudo()[key]) if key != 'leave_detail_ids' else _('edited'),
                 'new_value': _('back to calculated / source value')} for key in sorted(manual)])
             line._system_write({'manual_keys': ',', 'pf_esi_entry': line.payroll_country_id.pf_esi_mode,
-                                'work_from_home': False})
+                                'work_from_home': False, 'lop_floor_waived': False})
             line._refresh_snapshot()
             if line.payslip_id:
                 line._calculate()
@@ -725,7 +1104,7 @@ class PayrollCountryLine(models.Model):
                 status = _('Leaving %s') % employee.departure_date.strftime('%d %b %Y')
             components = []
             for fname in ('basic_salary', 'hra', 'da', 'travel_allowance', 'medical_allowance',
-                          'other_allowance', 'esi_amount', 'pt_amount', 'other_deduction'):
+                          'other_allowance', 'esi_amount', 'pt_amount', 'tds_amount', 'other_deduction'):
                 if fname in contract._fields and contract[fname]:
                     components.append('%s: %s' % (contract._fields[fname].string, '{:,.2f}'.format(contract[fname])))
             vals = {
@@ -738,6 +1117,9 @@ class PayrollCountryLine(models.Model):
                 'employee_status': status,
                 'work_location': employee.work_location_id.name or False,
                 'work_email': employee.work_email or False,
+                'employee_pan': employee.pan_no or False,
+                'employee_uan': employee.uan_pf_no or False,
+                'employee_esi_no': employee.esi_no or False,
                 'leave_country': dict(employee._fields['country_for_leave']._description_selection(self.env)).get(
                     employee.country_for_leave) if employee.country_for_leave else False,
                 'employee_user_id': employee.user_id.id,
@@ -747,6 +1129,10 @@ class PayrollCountryLine(models.Model):
                 'contract_end': contract.date_end,
                 'contract_state': dict(contract._fields['state']._description_selection(self.env)).get(contract.state),
                 'contract_wage': contract.wage,
+                'contract_ctc': contract.monthly_ctc,
+                'contract_er_eps': contract.employer_eps_amount,
+                'contract_er_epf': contract.employer_epf_amount,
+                'contract_er_esi': contract.employer_esi_amount,
                 'contract_basic': contract.basic_salary,
                 'contract_hra': contract.hra,
                 'contract_da': contract.da,
@@ -755,6 +1141,7 @@ class PayrollCountryLine(models.Model):
                 'contract_other_allowance': contract.other_allowance,
                 'contract_esi': contract.esi_amount,
                 'contract_pt': contract.pt_amount,
+                'contract_tds': contract.tds_amount,
                 'contract_other_deduction': contract.other_deduction,
                 'contract_epf': contract.epf_amount,
                 'structure_name': contract.struct_id.name or False,
@@ -811,7 +1198,9 @@ class PayrollCountryLine(models.Model):
             vals = {}
             if 'absent_days' not in manual and manual & {'present_days', 'paid_leave_days', 'working_days'}:
                 absent = vals['absent_days'] = max(line.working_days - line.present_days - line.paid_leave_days, 0.0)
-            vals['calc_lop_days'] = line._policy_lop_days(line.late_deduct_days, line.unpaid_leave_days)
+            vals['absent_lop_days'] = line._absent_lop(absent, line.unpaid_leave_days)
+            vals['calc_lop_days'] = line._policy_lop_days(line.late_deduct_days, line.unpaid_leave_days,
+                                                          line.unpaid_weekly_off_days, absent)
             if 'lop_days' not in manual:
                 vals['lop_days'] = vals['calc_lop_days']
             line._system_write(vals)
@@ -834,7 +1223,7 @@ class PayrollCountryLine(models.Model):
             if key in manual:
                 put(code, self[key])
         if 'paid_leave_days' in manual:
-            sick = sum(rows[c]['number_of_days'] for c in ('SICK_FULL_PAY_DAYS', 'SICK_HALF_PAY_DAYS') if c in rows)
+            sick = sum(rows[c]['number_of_days'] for c in SICK_CODES if c in rows)
             put('LEAVE', self.paid_leave_days - sick)
         return worked, info
 
@@ -930,11 +1319,19 @@ class PayrollCountryLine(models.Model):
             if d < start or d > end:
                 outside.add(d)
             d += timedelta(days=1)
-        info = {'outside': outside, 'start': start, 'end': end}
+        employee = self.employee_id.sudo()
+        weekoff = self.env['leave.weekoff.policy'].payroll_weekly_off(
+            employee.user_id, employee, batch.date_from, batch.date_to, window=(start, end))
+        info = {'outside': outside, 'start': start, 'end': end, 'weekoff': weekoff}
+        if weekoff:
+            # weekly-off rules on: paid / unpaid weekly offs judged with this line's payable
+            # window (days outside it are neither), so no Sunday adjustment below
+            self._set_weekoff_rows(worked, weekoff)
         if outside:
-            sundays_out = len([d for d in outside if d.weekday() == 6])
-            ph_dates = {fields.Date.to_date(h.date) for h in self.env['public.holiday'].sudo().search(
-                [('date', '>=', batch.date_from), ('date', '<=', batch.date_to)])}
+            sundays_out = 0 if weekoff else len([d for d in outside if d.weekday() == 6])
+            ph_dates = self._holiday_dates()
+            if weekoff:
+                ph_dates -= weekoff['weekly_off_dates']
             ph_out = len(outside & ph_dates)
             for wd in worked:
                 if wd['code'] == 'SUNDAY' and sundays_out:
@@ -945,37 +1342,63 @@ class PayrollCountryLine(models.Model):
                     wd['number_of_hours'] = wd['number_of_days'] * 8
         return worked, info
 
-    @api.model
-    def _policy_lop_days(self, late_login_days, unpaid_leave_days):
-        """LOP days = Late Login days + approved Unpaid Leave days, nothing else. Absent days
-        (no attendance, no approved leave) are NOT deducted, nor Dubai half-pay sick days, nor
-        days before joining / after leaving."""
-        return float_round(max(late_login_days or 0.0, 0.0) + max(unpaid_leave_days or 0.0, 0.0), 2)
+    def _set_weekoff_rows(self, worked, weekoff):
+        """SUNDAY (paid weekly offs) and WEEKOFF_UNPAID rows from the weekly-off engine."""
+        rows = {w['code']: w for w in worked}
+        contract_id = self.contract_id.id
+        for code, name, seq, n in (('SUNDAY', 'Weekly Off (paid)', 40, len(weekoff['paid_dates'])),
+                                   ('WEEKOFF_UNPAID', 'Unpaid Weekly Off (LOP)', 41, len(weekoff['unpaid_dates']))):
+            row = rows.get(code)
+            if not row:
+                if not n and code != 'SUNDAY':
+                    continue
+                row = {'name': name, 'sequence': seq, 'code': code, 'contract_id': contract_id}
+                worked.append(row)
+            row['number_of_days'] = float(n)
+            row['number_of_hours'] = n * 8.0
+        if 'WEEKOFF_UNPAID' in rows and not weekoff['unpaid_dates']:
+            worked.remove(rows['WEEKOFF_UNPAID'])
+
+    def _holiday_dates(self):
+        """Public holidays of the batch period for this employee's country."""
+        batch = self.batch_id
+        country = self.employee_id.sudo().user_id.country
+        return set(self.env['public.holiday'].sudo()._dates_for(country, batch.date_from, batch.date_to))
+
+    def _absent_lop(self, absent_days, unpaid_leave_days):
+        """Working days with no attendance and no approved leave that are Loss of Pay (absent days
+        already hold the approved unpaid leave, so only what is beyond it)."""
+        self.ensure_one()
+        if not self.payroll_country_id.absent_is_lop:
+            return 0.0
+        return float_round(max((absent_days or 0.0) - max(unpaid_leave_days or 0.0, 0.0), 0.0), 2)
+
+    def _policy_lop_days(self, late_login_days, unpaid_leave_days, unpaid_weekly_off_days=0.0, absent_days=0.0):
+        """LOP days = Late Login days + approved Unpaid Leave days (Loss of Pay leave, leave beyond
+        the balance, rejected leave not attended) + Absent Without Leave (working days with no
+        attendance and no approved leave, when the payroll's 'Absent Without Leave = Loss of Pay'
+        is ticked) + unpaid weekly offs. So Present + Paid Leave + LOP (late logins aside) = Working
+        Days. Never Dubai half-pay sick days, nor days before joining / after leaving."""
+        unpaid = max(unpaid_leave_days or 0.0, 0.0) + self._absent_lop(absent_days, unpaid_leave_days)
+        return float_round(max(late_login_days or 0.0, 0.0) + unpaid
+                           + max(unpaid_weekly_off_days or 0.0, 0.0), 2)
 
     @api.model
     def _normalize_worked_for_lop(self, worked):
         """Worked days before the LOP policy is applied: the late-login row is dropped here
-        (``_apply_lop_override`` then charges exactly Late Login + Unpaid Leave days), Dubai
-        half-pay sick days count as fully paid sick days."""
-        rows = []
-        for wd in worked:
-            if wd['code'] == 'LATE_DEDUCT':
-                continue
-            if wd['code'] == 'SICK_HALF_PAY_DAYS':
-                wd = dict(wd, code='SICK_FULL_PAY_DAYS')
-            rows.append(wd)
-        return rows
+        (``_apply_lop_override`` then charges exactly Late Login + Unpaid Leave days). Dubai
+        sick days stay as they are: their unpaid part is the payslip's own Sick Leave
+        Deduction line (days 16-45 at half pay), not Loss of Pay."""
+        return [wd for wd in worked if wd['code'] != 'LATE_DEDUCT']
 
     @api.model
     def _lop_from_worked(self, by_code, dubai):
         """Same arithmetic as the Loss of Pay salary rule / payslip LOP Days."""
         total = by_code.get('WORK100', 0.0)
         accounted = by_code.get('PRESENT', 0.0) + by_code.get('LEAVE', 0.0) \
-            + by_code.get('SICK_FULL_PAY_DAYS', 0.0) + by_code.get('SICK_HALF_PAY_DAYS', 0.0) \
+            + sum(by_code.get(c, 0.0) for c in SICK_CODES) \
             + by_code.get('SUNDAY', 0.0) + by_code.get('PH', 0.0)
         lop = max(total - accounted, 0.0) + by_code.get('LATE_DEDUCT', 0.0)
-        if dubai:
-            lop += by_code.get('SICK_HALF_PAY_DAYS', 0.0) * 0.5
         return float_round(lop, 2)
 
     def _leave_requests(self, states):
@@ -1000,31 +1423,39 @@ class PayrollCountryLine(models.Model):
         for wd in worked:
             by_code[wd['code']] += wd['number_of_days']
         dubai = employee.country_for_leave == 'dubai'
-        ph_dates = {fields.Date.to_date(h.date) for h in self.env['public.holiday'].sudo().search(
-            [('date', '>=', batch.date_from), ('date', '<=', batch.date_to)])}
-        # leave detail, day by day inside the payable window (Sundays / holidays excluded)
+        weekoff = info.get('weekoff')
+        ph_dates = self._holiday_dates()
+        if weekoff:
+            ph_dates -= weekoff['weekly_off_dates']
+            off_dates = weekoff['weekly_off_dates']
+        else:
+            off_dates = {batch.date_from + timedelta(days=i) for i in range((batch.date_to - batch.date_from).days + 1)
+                         if (batch.date_from + timedelta(days=i)).weekday() == 6}
+        # leave detail, day by day inside the payable window (weekly offs / holidays excluded)
         lop_type = self.env.ref('leave_management_rk.leave_type_lop', raise_if_not_found=False)
         details = [(5, 0, 0)]
         unpaid = 0.0
         half_days = 0.0
         approved = self._leave_requests(['approved'])
+        sick_types = self.env['leave.request']._dubai_sick_leave_types()
         for leave in approved:
-            first = max(leave.start_date, info['start'])
-            last = min(leave.end_date or leave.start_date, info['end'])
-            amount = 0.5 if leave.is_half_day else 1.0
-            days = 0.0
-            d = first
-            while d <= last:
-                if d.weekday() != 6 and d not in ph_dates:
-                    days += amount
-                d += timedelta(days=1)
+            days = excess = 0.0
+            for d, paid_part, unpaid_part in leave._paid_unpaid_units(lop_type):
+                if info['start'] <= d <= info['end'] and d not in off_dates and d not in ph_dates:
+                    days += paid_part + unpaid_part
+                    excess += unpaid_part
             if leave.leave_type_id.is_permission:
                 treatment = 'permission'
                 days = 0.0
             elif lop_type and leave.leave_type_id == lop_type:
                 treatment = 'unpaid'
                 unpaid += days
-            elif dubai and leave.leave_type_id.sick_pay_tier:
+            elif excess:
+                # days beyond the balance at approval: Loss of Pay, shown as their own row
+                treatment = 'paid'
+                unpaid += excess
+                days -= excess
+            elif dubai and leave.leave_type_id in sick_types:
                 treatment = 'sick_dubai'
             else:
                 treatment = 'paid'
@@ -1040,7 +1471,64 @@ class PayrollCountryLine(models.Model):
                 'treatment': treatment,
                 'state': dict(leave._fields['state']._description_selection(self.env)).get(leave.state),
             }))
-        pending = self._leave_requests(['waiting_manager', 'manager_approved'])
+            if excess and treatment == 'paid':
+                details.append((0, 0, {
+                    'leave_request_id': leave.id,
+                    'leave_type': leave.leave_type_id.name,
+                    'date_from': leave.start_date,
+                    'date_to': leave.end_date or leave.start_date,
+                    'is_half_day': leave.is_half_day,
+                    'days_in_period': excess,
+                    'treatment': 'excess',
+                    'state': dict(leave._fields['state']._description_selection(self.env)).get(leave.state),
+                }))
+            if treatment == 'paid' and not days and excess:
+                details.pop(-2)         # wholly beyond the balance: only the Loss of Pay row
+        # rejected leave the employee did not attend: Loss of Pay (weekly-off policy switch)
+        taken = defaultdict(float)
+        for leave in approved.filtered(lambda l: not l.leave_type_id.is_permission):
+            for d, paid_part, unpaid_part in leave._paid_unpaid_units(lop_type):
+                taken[d] = min(taken[d] + paid_part + unpaid_part, 1.0)
+        unrecorded = []
+        refused = self.env['leave.request'].sudo()._refused_absent_units(
+            employee.user_id, batch.date_from, batch.date_to, taken=taken, untracked=unrecorded)
+        for treatment, units in (('refused_absent', refused), ('refused_unrecorded', unrecorded)):
+            per_request = defaultdict(float)
+            for leave, d, days in units:
+                if info['start'] <= d <= info['end'] and d not in off_dates and d not in ph_dates:
+                    per_request[leave] += days
+            for leave, days in per_request.items():
+                if treatment == 'refused_absent':
+                    unpaid += days
+                details.append((0, 0, {
+                    'leave_request_id': leave.id,
+                    'leave_type': leave.leave_type_id.name,
+                    'date_from': leave.start_date,
+                    'date_to': leave.end_date or leave.start_date,
+                    'is_half_day': leave.is_half_day,
+                    'days_in_period': days,
+                    'treatment': treatment,
+                    'state': dict(leave._fields['state']._description_selection(self.env)).get(leave.state),
+                }))
+        # submitted, not decided: listed, not counted, and the employee is on hold
+        pending = self._leave_requests(list(PENDING_LEAVE_STATES))
+        for leave in pending:
+            days = 0.0
+            if not leave.leave_type_id.is_permission:
+                for d, paid_part, unpaid_part in leave._paid_unpaid_units(lop_type):
+                    if info['start'] <= d <= info['end'] and d not in off_dates and d not in ph_dates:
+                        days += paid_part + unpaid_part
+            details.append((0, 0, {
+                'leave_request_id': leave.id,
+                'leave_type': leave.leave_type_id.name,
+                'date_from': leave.start_date,
+                'date_to': leave.end_date or leave.start_date,
+                'is_half_day': leave.is_half_day,
+                'days_in_period': days,
+                'treatment': 'pending',
+                'state': dict(leave._fields['state']._description_selection(self.env)).get(leave.state),
+            }))
+        details.extend(self._nearby_leave_details(approved | pending))
         # attendance register
         Attendance = self.env['hr.attendance'].sudo()
         atts = Attendance.search([
@@ -1056,15 +1544,12 @@ class PayrollCountryLine(models.Model):
             except Exception:  # pragma: no cover - informative figure only
                 _logger.exception("late check-in test failed for attendance %s", att.id)
         outside = info['outside']
-        sundays_in = len([1 for i in range((batch.date_to - batch.date_from).days + 1)
-                          if (batch.date_from + timedelta(days=i)).weekday() == 6
-                          and (batch.date_from + timedelta(days=i)) not in outside])
+        sundays_in = len([d for d in off_dates if d not in outside])
         ph_in = len([d for d in ph_dates if d not in outside])
         total = by_code.get('WORK100', 0.0)
         working = max(total - len(outside) - sundays_in - ph_in, 0.0)
         present = by_code.get('PRESENT', 0.0)
-        paid_leave = by_code.get('LEAVE', 0.0) + by_code.get('SICK_FULL_PAY_DAYS', 0.0) \
-            + by_code.get('SICK_HALF_PAY_DAYS', 0.0)
+        paid_leave = by_code.get('LEAVE', 0.0) + sum(by_code.get(c, 0.0) for c in SICK_CODES)
         vals = {
             'total_days': total,
             'working_days': working,
@@ -1078,15 +1563,93 @@ class PayrollCountryLine(models.Model):
             'worked_hours': sum(atts.mapped('worked_hours')),
             'overtime_hours': sum(atts.mapped('overtime_hours')) if 'overtime_hours' in atts._fields else 0.0,
             'weekly_off_days': by_code.get('SUNDAY', 0.0),
+            'unpaid_weekly_off_days': by_code.get('WEEKOFF_UNPAID', 0.0),
+            'sandwich_days': float(len(weekoff['sandwich_dates'])) if weekoff else 0.0,
+            'weekly_off_detail': self._weekoff_detail(weekoff),
             'public_holidays': by_code.get('PH', 0.0),
             'out_of_contract_days': float(len(outside)),
             'leave_detail_ids': details,
             'pending_leave_count': len(pending),
         }
-        vals['calc_lop_days'] = self._policy_lop_days(vals['late_deduct_days'], vals['unpaid_leave_days'])
+        vals['absent_lop_days'] = self._absent_lop(vals['absent_days'], vals['unpaid_leave_days'])
+        if vals['absent_lop_days']:
+            details.append((0, 0, self._absent_detail_vals(vals['absent_lop_days'], info, off_dates, ph_dates,
+                                                           atts, approved, taken, refused)))
+        vals['calc_lop_days'] = self._policy_lop_days(vals['late_deduct_days'], vals['unpaid_leave_days'],
+                                                      vals['unpaid_weekly_off_days'], vals['absent_days'])
+        vals['min_lop_days'] = float_round(vals['calc_lop_days'] - max(vals['late_deduct_days'] or 0.0, 0.0), 2)
         if 'lop_days' not in self._manual():
             vals['lop_days'] = vals['calc_lop_days']
         return vals
+
+    def _nearby_leave_details(self, in_period):
+        """Leave requests of the month before / after this payroll period (submitted or approved):
+        listed so a request dated in the wrong month is seen at once, never counted here and never
+        a hold - they belong to the payroll month named in the row."""
+        user = self.employee_id.sudo().user_id
+        if not user:
+            return []
+        batch = self.batch_id
+        near = self.env['leave.request'].sudo().search([
+            ('user_id', '=', user.id),
+            ('state', 'in', list(PENDING_LEAVE_STATES) + ['approved']),
+            ('id', 'not in', in_period.ids),
+            ('start_date', '<=', batch.date_to + timedelta(days=31)),
+            '|', ('end_date', '>=', batch.date_from - timedelta(days=31)),
+            '&', ('end_date', '=', False), ('start_date', '>=', batch.date_from - timedelta(days=31)),
+        ], order='start_date')
+        states = dict(self.env['leave.request']._fields['state']._description_selection(self.env))
+        rows = []
+        for leave in near:
+            month = leave_month_anchor(leave.start_date)
+            label = babel.dates.format_date(month, 'MMMM yyyy', locale='en')
+            rows.append((0, 0, {
+                'leave_request_id': leave.id,
+                'leave_type': _('%(type)s - not in this payroll period (%(month)s payroll)',
+                                type=leave.leave_type_id.name, month=label),
+                'date_from': leave.start_date,
+                'date_to': leave.end_date or leave.start_date,
+                'is_half_day': leave.is_half_day,
+                'days_in_period': 0.0,
+                'treatment': 'other_period',
+                'state': states.get(leave.state),
+            }))
+        return rows
+
+    def _absent_detail_vals(self, days, info, off_dates, ph_dates, atts, approved, taken, refused):
+        """Leave-tab row for Absent Without Leave: the working days of the payable window with no
+        check-in and no approved (or rejected-not-attended) leave. The day count is the Attendance
+        figure (Working - Present - Paid Leave - Unpaid Leave); the dates are what the register shows."""
+        checked_in = {a.check_in.replace(tzinfo=UTC).astimezone(DUBAI_TZ).date() for a in atts if a.check_in} \
+            | {a.check_in.date() for a in atts if a.check_in}
+        covered = {d for d, v in taken.items() if v} | {d for _l, d, _n in refused}
+        missing = []
+        d = info['start']
+        while d <= info['end']:
+            if d not in off_dates and d not in ph_dates and d not in info['outside'] \
+                    and d not in checked_in and d not in covered:
+                missing.append(d)
+            d += timedelta(days=1)
+        shown = ', '.join(m.strftime('%d %b') for m in missing[:31])
+        return {
+            'leave_type': _('Absent - no attendance, no approved leave') + (': %s' % shown if shown else ''),
+            'date_from': missing[0] if missing else info['start'],
+            'date_to': missing[-1] if missing else info['end'],
+            'days_in_period': days,
+            'treatment': 'absent',
+            'state': _('No leave request'),
+        }
+
+    @api.model
+    def _weekoff_detail(self, weekoff):
+        """One line per weekly off of the period: date and why it is paid / unpaid."""
+        if not weekoff:
+            return False
+        lines = []
+        for d in sorted(weekoff['weekly_off_dates']):
+            info = weekoff['days'].get(d) or {}
+            lines.append('%s: %s' % (d.strftime('%a %d %b'), info.get('reason') or 'outside the payable dates'))
+        return '\n'.join(lines) or False
 
     def _fingerprint(self, worked=None):
         """What the calculation was based on: worked days, approved leave, contract figures."""
@@ -1096,12 +1659,12 @@ class PayrollCountryLine(models.Model):
         contract = self.contract_id.sudo()
         payload = {
             'worked': sorted((w['code'], round(w['number_of_days'], 2)) for w in worked),
-            'leave': sorted((l.id, l.state, str(l.start_date), str(l.end_date), l.is_half_day)
+            'leave': sorted((l.id, l.state, str(l.start_date), str(l.end_date), l.is_half_day, l.lop_excess_days)
                             for l in self._leave_requests(['approved'])),
             'contract': [contract.id, contract.state, str(contract.date_start), str(contract.date_end),
                          contract.wage, contract.basic_salary, contract.struct_id.id]
                         + [contract[f] for f in ('hra', 'da', 'travel_allowance', 'medical_allowance',
-                                                 'other_allowance', 'esi_amount', 'pt_amount', 'other_deduction')
+                                                 'other_allowance', 'esi_amount', 'pt_amount', 'tds_amount', 'other_deduction')
                            if f in contract._fields],
         }
         return hashlib.sha1(json.dumps(payload, default=str).encode()).hexdigest()
@@ -1121,6 +1684,9 @@ class PayrollCountryLine(models.Model):
             if line_s.payslip_id and line_s.payslip_id.state != 'draft':
                 raise UserError(_("%s: payslip %s is no longer a draft in Payroll; it cannot be recalculated.")
                                 % (line.employee_name, line_s.payslip_id.number or line_s.payslip_id.name))
+            if line_s.pending_leave_count:
+                line_s._hold_for_pending_leave()
+                continue
             worked, _info = line_s._line_worked_days()
             worked = line_s._normalize_worked_for_lop(worked)
             by_code = defaultdict(float)
@@ -1131,7 +1697,8 @@ class PayrollCountryLine(models.Model):
             manual = line._manual()
             # LOP policy: the Loss of Pay rule must charge exactly Late Login + Unpaid Leave days
             # (or the typed LOP Days); the worked days it reads are shifted to match
-            calc_lop = line_s._policy_lop_days(line_s.late_deduct_days, line_s.unpaid_leave_days)
+            calc_lop = line_s._policy_lop_days(line_s.late_deduct_days, line_s.unpaid_leave_days,
+                                               line_s.unpaid_weekly_off_days, line_s.absent_days)
             target = line.lop_days if 'lop_days' in manual else calc_lop
             line_s._apply_lop_override(worked, target - rule_lop)
             # contract salary components typed on the line are already on the contract
@@ -1141,14 +1708,34 @@ class PayrollCountryLine(models.Model):
             engine = line_s._slip_amounts(slip)
             line_s._apply_overrides(slip, manual)
             pf_esi = line_s._pf_esi_formula(line_s._slip_amounts(slip))
-            if not line_s.pf_esi_applies:           # PF / ESI: India employees only
+            if not line_s.pf_esi_applies or line_s.is_stipend:     # PF / ESI: India only, never on a Stipend
                 epf = esi = 0.0
             elif line.pf_esi_entry == 'manual':
                 epf = line.epf if 'epf' in manual else 0.0
                 esi = line.esi if 'esi' in manual else 0.0
             else:
                 epf, esi = pf_esi['epf'], pf_esi['esi']
-            line_s._apply_pf_esi(slip, epf, esi, manual)
+                if contract.epf_manual and line_s.contract_epf:
+                    # Employee Provident Fund typed on the contract: deducted as it is every month
+                    epf = pf_esi['epf'] = contract.epf_amount
+            # Employer EPS / EPF: the contract's typed amounts, else the formula on this month's PF
+            # wage; only when the employee EPF is deducted (no PF, no employer share). A value typed
+            # on the line wins.
+            calc_employer = (0.0, 0.0)
+            if epf:
+                calc_employer = (contract.employer_eps_amount, contract.employer_epf_amount) \
+                    if contract.employer_pf_manual else (pf_esi['pf_employer_eps'], pf_esi['pf_employer_epf'])
+            employer_pf = (line.pf_employer_eps if 'pf_employer_eps' in manual else calc_employer[0],
+                           line.pf_employer_epf if 'pf_employer_epf' in manual else calc_employer[1])
+            # Employer ESI 3.25%: only when the employee ESI is deducted
+            employer_esi = 0.0
+            if esi:
+                employer_esi = pf_esi['esi_employer'] or self._round_rupee(
+                    pf_esi['esi_base'] * line_s.payroll_country_id.esi_employer_rate / 100.0, 'up')
+                if contract.employer_esi_manual:
+                    # Employer ESI typed on the contract: used as it is every month the employee ESI is deducted
+                    employer_esi = contract.employer_esi_amount
+            line_s._apply_pf_esi(slip, epf, esi, manual, employer_pf, employer_esi)
             final = line_s._slip_amounts(slip)
             vals = {
                 'calc_lop_days': calc_lop,
@@ -1162,7 +1749,13 @@ class PayrollCountryLine(models.Model):
                 'pf_wage': pf_esi['pf_wage'],
                 'esi_wage': pf_esi['esi_wage'],
                 'pf_employer': pf_esi['pf_employer'],
-                'esi_employer': pf_esi['esi_employer'],
+                'esi_employer': employer_esi,
+                'pf_employer_eps': employer_pf[0],
+                'pf_employer_epf': employer_pf[1],
+                'calc_pf_employer_eps': calc_employer[0],
+                'calc_pf_employer_epf': calc_employer[1],
+                'esi_covered': pf_esi['esi_covered'],
+                'esi_status': pf_esi['esi_status'],
                 'calc_other_deductions': engine['other_deductions'],
                 'calc_lop_amount': engine['lop_amount'],
                 'lop_days': slip.lop_days,
@@ -1176,6 +1769,8 @@ class PayrollCountryLine(models.Model):
                 'lop_amount': final['lop_amount'],
                 'other_deductions': final['other_deductions'],
                 'wfh_deduction': final['wfh_deduction'],
+                **{key: final[key] for key in list(SLIP_ALW_PARTS) + list(SLIP_DED_PARTS)},
+                **{'calc_' + key: engine[key] for key in list(SLIP_ALW_PARTS) + list(SLIP_DED_PARTS)},
                 'pf_india': slip.pf_india,
                 'pf_epf_rate': slip.pf_epf_rate,
                 'calculated_on': fields.Datetime.now(),
@@ -1187,6 +1782,70 @@ class PayrollCountryLine(models.Model):
             if float_compare(line.net, final['net'], precision_digits=2):
                 _logger.warning("payroll line %s net %s != payslip net %s", line.id, line.net, final['net'])
         return True
+
+    # ------------------------------------------------------------ leave awaiting approval
+    HOLD_FIGURES = ('basic', 'hra', 'other_allowances', 'overtime_amount', 'other_earnings', 'epf', 'esi',
+                    'lop_amount', 'other_deductions', 'wfh_deduction', 'pf_employer_eps', 'pf_employer_epf',
+                    'pf_wage', 'esi_wage', 'pf_employer', 'esi_employer',
+                    'calc_basic', 'calc_hra', 'calc_other_allowances', 'calc_overtime_amount',
+                    'calc_other_earnings', 'calc_epf', 'calc_esi', 'calc_other_deductions', 'calc_lop_amount',
+                    'calc_pf_employer_eps', 'calc_pf_employer_epf') \
+        + tuple(SLIP_ALW_PARTS) + tuple(SLIP_DED_PARTS) \
+        + tuple('calc_' + k for k in list(SLIP_ALW_PARTS) + list(SLIP_DED_PARTS))
+
+    def _hold_for_pending_leave(self):
+        """Leave awaiting approval: the employee is not processed. No payslip, no salary
+        figures (so batch totals never include a guess), status Draft; attendance and the
+        Leave tab stay filled so the officer sees why. Typed values (manual) are kept and
+        apply again once the leave is decided and the payroll is recalculated."""
+        for line in self.sudo():
+            slip = line.payslip_id
+            vals = {f: 0.0 for f in self.HOLD_FIGURES if f in line._fields and f not in line._manual()}
+            vals.update({'state': 'draft', 'calculated_on': False, 'source_fingerprint': False,
+                         'payslip_id': False})
+            line._system_write(vals)
+            if slip and slip.state == 'draft':
+                slip.unlink()
+
+    def _live_pending_leave(self):
+        """Leave requests of this period waiting for a decision right now (not the snapshot)."""
+        self.ensure_one()
+        return self._leave_requests(list(PENDING_LEAVE_STATES))
+
+    def _leave_hold_lines(self):
+        """Lines whose employee has leave awaiting approval in the period, now or at the last
+        calculation: the payroll may not be submitted / approved while there is one."""
+        return self.sudo().filtered(lambda l: l.pending_leave_count or l._live_pending_leave())
+
+    def action_remove_from_payroll(self):
+        """Take the employee out of this payroll (e.g. leave still awaiting approval): the
+        line and its draft payslip go, the employee is listed under Not Fetched and Fetch
+        Employees leaves them out until Add Back."""
+        batches = self.batch_id
+        batches._check_officer_rights()
+        batches._check_editable()
+        for line in self.sudo():
+            batch = line.batch_id
+            name = line.employee_name
+            reason = _("on hold - leave awaiting approval") if line._leave_hold_lines() else _("removed manually")
+            batch._system_write({
+                'removed_employee_ids': [(4, line.employee_id.id)],
+                'excluded_ids': [(0, 0, {
+                    'employee_id': line.employee_id.id,
+                    'employee_name': name,
+                    'company_name': line.company_name,
+                    'contract_ref': line.contract_ref,
+                    'reason': _("Removed from this payroll (Remove from Payroll) - Add Back to include"),
+                    'removed': True,
+                })],
+            })
+            line.payslip_id.filtered(lambda s: s.state == 'draft').unlink()
+            line.unlink()
+            batch._log(body=_("%(name)s removed from this payroll by %(user)s (%(reason)s).",
+                              name=name, user=self.env.user.name, reason=reason))
+            if not batch.line_ids and batch.state == 'calculated':
+                batch._system_write({'state': 'draft'})
+        return {'type': 'ir.actions.client', 'tag': 'soft_reload'}
 
     def _apply_lop_override(self, worked, delta):
         """Typed LOP days: shift the Present (and Late Login) days the Loss of Pay
@@ -1307,6 +1966,8 @@ class PayrollCountryLine(models.Model):
             'other_deductions': ded - epf - esi - lop - wfh,
             'wfh_deduction': wfh,
             'net': totals['NET'],
+            **{key: totals[code] for key, code in SLIP_ALW_PARTS.items()},
+            **{key: abs(totals[code]) for key, code in SLIP_DED_PARTS.items()},
         }
 
     def _rule(self, slip, code):
@@ -1364,6 +2025,9 @@ class PayrollCountryLine(models.Model):
                 for l in others:
                     l.write({'amount': 0.0})
                 self._set_slip_line(slip, 'ALLOWANCE', self.other_allowances)
+        for key, code in SLIP_ALW_PARTS.items():
+            if key in manual:
+                self._set_slip_line(slip, code, self[key])
         self._set_slip_line(slip, OT_CODE, self.overtime_amount if 'overtime_amount' in manual else 0.0)
         self._set_slip_line(slip, OTHER_EARN_CODE, self.other_earnings if 'other_earnings' in manual else 0.0)
         # PF and ESI never come from the salary rules: cleared here, then set by
@@ -1389,20 +2053,32 @@ class PayrollCountryLine(models.Model):
                 for l in others:
                     l.write({'amount': 0.0})
                 self._set_slip_line(slip, 'DEDUCTION', -self.other_deductions)
+        for key, code in SLIP_DED_PARTS.items():
+            if key in manual:
+                self._set_slip_line(slip, code, -self[key])
         # Work From Home Deduction (India): its own payslip line, on the final Gross; one line,
         # updated on every calculation, removed (0) when unticked; other deductions untouched
         slip.invalidate_recordset(['line_ids'])
         gross = sum(l.total for l in slip.line_ids if l.category_id.code in ('BASIC', 'ALW'))
-        wfh = self._wfh_amount(gross) if self.work_from_home and self.pf_esi_applies else 0.0
+        wfh = self._wfh_amount(gross) if self.work_from_home and self.pf_esi_applies and not self.is_stipend else 0.0
         self._set_slip_line(slip, WFH_CODE, -wfh)
         self._readd_totals(slip)
 
     def _readd_totals(self, slip):
         slip.invalidate_recordset(['line_ids'])
+        if self.is_stipend:
+            # Stipend: nothing is deducted but Loss of Pay, and no Employer Contributions, whatever was
+            # typed on the payroll before the contract became a Stipend
+            for pl in slip.line_ids:
+                if (pl.category_id.code == 'DED' and pl.code not in LOP_CODES or pl.code in ER_CODES) \
+                        and round(pl.total, 2):
+                    pl.write({'amount': 0.0})
+            slip.invalidate_recordset(['line_ids'])
         cats = defaultdict(float)
         for pl in slip.line_ids:
             cats[pl.category_id.code] += pl.total
         gross = cats['BASIC'] + cats['ALW']
+        # Employer EPS / EPF / ESI (Company Contribution lines) are paid on top: not taken off Net
         self._set_slip_line(slip, 'GROSS', gross)
         self._set_slip_line(slip, 'NET', gross - abs(cats['DED']))
 
@@ -1414,40 +2090,128 @@ class PayrollCountryLine(models.Model):
             return float(math.ceil(value - 1e-9))
         return float(Decimal(repr(value)).quantize(Decimal(1), rounding=ROUND_HALF_UP))
 
+    def _esi_term(self):
+        """(period keys of the earlier payroll months of this line's ESI term, label). ESI terms
+        (contribution periods) run April - September and October - March, by payroll month."""
+        self.ensure_one()
+        batch = self.batch_id
+        year, month = int(batch.year), int(batch.month)
+        if 4 <= month <= 9:
+            start = (year, 4)
+            label = 'Apr - Sep %s' % year
+        else:
+            start = (year, 10) if month >= 10 else (year - 1, 10)
+            label = 'Oct %s - Mar %s' % (start[0], start[0] + 1)
+        keys = []
+        y, m = start
+        while (y, m) < (year, month):
+            keys.append('%s-%02d' % (y, m))
+            y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+        return keys, label
+
+    def _esi_covered_earlier(self):
+        """The first earlier payroll line of the same employee, in the same ESI term, on which ESI
+        was covered (not cancelled), or an empty recordset."""
+        self.ensure_one()
+        keys = self._esi_term()[0]
+        if not keys or not self.employee_id:
+            return self.browse()
+        return self.sudo().search([
+            ('employee_id', '=', self.employee_id.id),
+            ('period_key', 'in', keys),
+            ('is_live', '=', True),
+            ('esi_covered', '=', True),
+            ('id', '!=', self.id),
+        ], order='period_key', limit=1)
+
+    def _esi_period(self):
+        """The employee's ESI decision for this payroll's contribution period (created when missing: covered on
+        an earlier payroll of the period, else the contract within the ESI limit)."""
+        self.ensure_one()
+        batch = self.batch_id
+        return self.env['hr.employee.esi.period']._decide(
+            self.contract_id.sudo(), int(batch.year), int(batch.month), exclude_line=self,
+            reason=_("First payroll of the period (Monthly CTC)"))
+
     def _pf_esi_formula(self, amounts):
         """PF / ESI of the removed Salary Administration module (salary_processing_gk
         calc_engine, Section J), on this line's figures:
-        - PF applies when the contract carries an EPF amount; PF wage = min(70% of the
-          salary after LOP, 25,000); employee PF = 12% of it (rounded), employer 12%.
-        - ESI applies when the contract carries an ESI amount and the wage is <= 21,000;
-          ESI wage = gross earnings after LOP; employee 0.75%, employer 3.25% (rounded up).
+        - PF applies when the contract carries an EPF amount; PF wage = the month's Basic Salary
+          up to 25,000 (see payroll.country._pf_wage_for); employee PF = 12% of it (rounded),
+          employer 12% = EPS 8.33% + EPF 3.67%.
+        - ESI applies to every India employee (unless the contract says ESI Applicable = Never) when
+          the salary after LOP (gross earnings after LOP + OT + other earnings = ESI wage) is
+          <= 21,000; employee 0.75%, employer 3.25% (rounded up). No ESI amount is needed on the contract.
+          Once covered in a month, ESI continues every month until the end of that ESI term
+          (April - September / October - March), whatever the salary (see _esi_term).
         Rates come from the Payroll Country. Computed for India employees only (shown as
         the calculated value); applied only when the line's PF / ESI is Formula."""
         self.ensure_one()
         cfg = self.payroll_country_id
-        zero = dict(epf=0.0, esi=0.0, pf_wage=0.0, esi_wage=0.0, pf_employer=0.0, esi_employer=0.0)
+        zero = dict(epf=0.0, esi=0.0, pf_wage=0.0, esi_wage=0.0, pf_employer=0.0, esi_employer=0.0,
+                    pf_employer_eps=0.0, pf_employer_epf=0.0, esi_covered=False, esi_status=False, esi_base=0.0)
         if not self.pf_esi_applies:                 # India employees only
             return zero
+        if self.is_stipend:
+            return dict(zero, esi_status=_("Not applicable (Stipend contract: no deductions)"))
         wage = self.contract_wage or 0.0
+        slip = self.payslip_id.sudo()
+        if slip.lop_in_ctc:
+            wage = slip.lop_adjusted_wage           # LOP month: the Wage split from the Revised Monthly CTC
         earned = max(wage - amounts['lop_amount'], 0.0)
         res = dict(zero)
         if self.contract_epf:
-            pf_wage = self._round_rupee(earned * cfg.pf_wage_ratio / 100.0)
-            if cfg.pf_wage_cap:
-                pf_wage = min(pf_wage, cfg.pf_wage_cap)
+            pf_wage = cfg._pf_wage_for(earned, amounts.get('basic', 0.0))
+            eps, er_epf = cfg._employer_pf_split(pf_wage)
             res.update(pf_wage=pf_wage,
                        epf=self._round_rupee(pf_wage * cfg.pf_employee_rate / 100.0),
-                       pf_employer=self._round_rupee(pf_wage * cfg.pf_employer_rate / 100.0))
-        if self.contract_esi and (not cfg.esi_wage_threshold or wage <= cfg.esi_wage_threshold):
-            esi_wage = earned + amounts['overtime_amount'] + amounts['other_earnings']
+                       pf_employer=self._round_rupee(pf_wage * cfg.pf_employer_rate / 100.0),
+                       pf_employer_eps=eps,
+                       pf_employer_epf=er_epf)
+        # ESI: decided once per contribution period (April - September / October - March) and locked
+        # (hr.employee.esi.period, the contract's ESI toggle): applicable -> deducted every month of the period
+        # on the month's ESI wage (salary after LOP + OT + other earnings), whatever it is; not applicable ->
+        # no ESI for the period, even in a month whose pay drops under the limit through Loss of Pay
+        esi_mode = self.contract_id.sudo().esi_applicable or 'auto'
+        esi_wage = earned + amounts['overtime_amount'] + amounts['other_earnings']
+        if self._lop_in_ctc():
+            # Monthly CTC mode: ESI on the month's Monthly CTC (the Revised Monthly CTC in an LOP month), as the
+            # contract splits it (0.75% / 3.25% of the CTC), + overtime / other earnings, - a typed extra LOP
+            ctc = slip.lop_adjusted_ctc if slip.lop_in_ctc else (self.contract_ctc or 0.0)
+            esi_wage = max(ctc - amounts['lop_amount'], 0.0) + amounts['overtime_amount'] + amounts['other_earnings']
+        covered, status = False, False
+        if esi_mode != 'auto':
+            status = _("Not applicable (contract: ESI Applicable = Never)")
+        else:
+            period = self._esi_period()
+            covered = bool(period.applicable)
+            status = (_("ESI applicable for %(period)s (locked: %(why)s)") if covered
+                      else _("Not ESI applicable for %(period)s (locked: %(why)s)")) % {
+                'period': period.period_label, 'why': period.reason or '-'}
+        contract = self.contract_id.sudo()
+        if covered and contract.esi_manual and contract.esi_amount:
+            # applicable for the period and an amount typed on the contract: deducted as it is every month
+            status = _("%(status)s - typed on the contract: %(amount)s every month",
+                       status=status, amount='{:,.2f}'.format(contract.esi_amount))
+            res.update(esi_covered=covered, esi_status=status, esi_base=esi_wage)
+            if covered:
+                res.update(esi_wage=esi_wage, esi=contract.esi_amount,
+                           esi_employer=self._round_rupee(esi_wage * cfg.esi_employer_rate / 100.0, 'up'))
+            return res
+        res.update(esi_covered=covered, esi_status=status, esi_base=esi_wage)
+        if covered:
             res.update(esi_wage=esi_wage,
                        esi=self._round_rupee(esi_wage * cfg.esi_employee_rate / 100.0, 'up'),
                        esi_employer=self._round_rupee(esi_wage * cfg.esi_employer_rate / 100.0, 'up'))
         return res
 
-    def _apply_pf_esi(self, slip, epf, esi, manual):
+    def _apply_pf_esi(self, slip, epf, esi, manual, employer_pf=(0.0, 0.0), employer_esi=0.0):
         self._set_slip_line(slip, 'EPF', -epf)
         self._set_slip_line(slip, 'ESI', -esi)
+        # Employer EPS / EPF / ESI: Company Contribution lines, printed as Employer Contributions (not off Net)
+        self._set_slip_line(slip, ER_EPS_CODE, employer_pf[0])
+        self._set_slip_line(slip, ER_EPF_CODE, employer_pf[1])
+        self._set_slip_line(slip, ER_ESI_CODE, employer_esi)
         if slip.pf_india:
             slip.write({'pf_basic': self.basic if 'basic' in manual else slip.pf_basic,
                         'pf_epf_amount': epf})
@@ -1474,7 +2238,23 @@ class PayrollCountryLine(models.Model):
         elif config.leave_location and employee.country_for_leave != config.leave_location:
             errors.append(_("Leave location is %(loc)s, not %(country)s: the %(country)s salary rules would not apply",
                             loc=line.leave_country or _('not set'), country=config.country_id.name))
-        if line.state == 'draft' or not line.payslip_id:
+        held = line.pending_leave_count
+        live_pending = line._live_pending_leave() if line.batch_id.state in EDITABLE_STATES + ('submitted',) \
+            else self.env['leave.request']
+        if held and live_pending:
+            names = ', '.join('%s %s' % (d.leave_type, d.date_from.strftime('%d %b') if d.date_from else '')
+                              for d in line.leave_detail_ids.filtered(lambda d: d.treatment == 'pending'))
+            errors.append(_("ON HOLD - %(n)s leave request(s) awaiting approval (%(names)s): approve or reject "
+                            "in Leave, then Recalculate; or Remove from Payroll",
+                            n=held, names=names or '-'))
+        elif held:
+            errors.append(_("ON HOLD - the leave that was awaiting approval has been decided: Recalculate"))
+        elif live_pending:
+            errors.append(_("Leave applied for after the calculation is awaiting approval (%s) - decide it in "
+                            "Leave, then Recalculate") % ', '.join(live_pending.mapped('leave_type_id.name')))
+        if held:
+            pass                        # not calculated on purpose: the hold message says why
+        elif line.state == 'draft' or not line.payslip_id:
             errors.append(_("Not calculated"))
         elif line.payslip_id.state not in ('draft', 'done'):
             errors.append(_("Payslip %s was cancelled in Payroll") % line.payslip_ref)
@@ -1494,8 +2274,15 @@ class PayrollCountryLine(models.Model):
         if deep and line.payslip_id and line.source_fingerprint and line.state != 'draft' \
                 and line._fingerprint() != line.source_fingerprint:
             errors.append(_("Attendance, leave or contract changed after the calculation - Recalculate"))
-        if line.pending_leave_count:
-            warnings.append(_("%s leave request(s) still awaiting approval (not counted)") % line.pending_leave_count)
+        unrecorded = line.leave_detail_ids.filtered(lambda l: l.treatment == 'refused_unrecorded')
+        if line.absent_lop_days and not line.present_days and line.state != 'draft':
+            warnings.append(_("No attendance recorded in this period: all %g working day(s) without approved "
+                              "leave are Loss of Pay - check the attendance before submitting")
+                            % line.absent_lop_days)
+        if unrecorded and not config.absent_is_lop:
+            warnings.append(_("Rejected leave on %(days)g day(s) with no attendance recorded that month: not "
+                              "deducted - check whether the employee came in (LOP Days can be typed)",
+                              days=sum(unrecorded.mapped('days_in_period'))))
         if line.state != 'draft' and line.net <= 0:
             warnings.append(_("Net salary is zero or negative"))
         if not line.work_email:

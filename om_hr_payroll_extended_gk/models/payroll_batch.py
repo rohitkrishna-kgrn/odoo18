@@ -8,12 +8,12 @@ from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError, ValidationError
 from markupsafe import Markup
 
-from odoo.tools import html_escape
+from odoo.tools import float_round, html_escape
 
 from odoo.addons.leave_management_rk.models.leave_period import leave_month_anchor, leave_month_bounds
 
 from . import tools
-from .payroll_line import EDITABLE_STATES, SYSTEM_CTX
+from .payroll_line import EDITABLE_STATES, SHEET_COLUMNS, SHEET_CTX, SHEET_PF_ONLY, SYSTEM_CTX
 from .perf import scoped
 
 _logger = logging.getLogger(__name__)
@@ -77,6 +77,11 @@ class PayrollCountryBatch(models.Model):
     line_ids = fields.One2many('payroll.country.line', 'batch_id', string='Payroll Lines')
     distribution_line_ids = fields.One2many('payroll.country.line', 'batch_id', string='Payslip Distribution')
     excluded_ids = fields.One2many('payroll.country.excluded', 'batch_id', string='Not Fetched')
+    removed_employee_ids = fields.Many2many(
+        'hr.employee', 'payroll_country_batch_removed_rel', 'batch_id', 'employee_id',
+        string='Removed Employees', copy=False,
+        help="Taken out with Remove from Payroll: Fetch Employees leaves them out until Add Back.")
+    hold_count = fields.Integer(string='On Hold (Leave Awaiting Approval)', compute='_compute_hold_count')
     notify_log_ids = fields.One2many('payroll.country.notify.log', 'batch_id', string='Notification History')
     change_log_ids = fields.One2many('payroll.country.change.log', 'batch_id', string='Manual Changes')
     send_log_ids = fields.One2many('payroll.payslip.send.log', 'batch_id', string='Payslip Email History')
@@ -279,6 +284,11 @@ class PayrollCountryBatch(models.Model):
         return super().unlink()
 
     # ------------------------------------------------------------ rights
+    @api.depends('line_ids.pending_leave_count')
+    def _compute_hold_count(self):
+        for batch in self:
+            batch.hold_count = len(batch.sudo().line_ids.filtered('pending_leave_count'))
+
     def _check_officer_rights(self):
         user = self.env.user
         if self.env.su or user._is_payroll_manager():
@@ -328,7 +338,12 @@ class PayrollCountryBatch(models.Model):
         Payslip = self.env['hr.payslip'].sudo()
         own_slips = self.sudo().line_ids.payslip_id
         period_key = '%s-%02d' % (self.year, int(self.month))
+        removed = self.sudo().removed_employee_ids
         for employee, emp_contracts in by_employee.items():
+            if employee in removed:
+                excluded.append((employee, emp_contracts[:1],
+                                 _("Removed from this payroll (Remove from Payroll) - Add Back to include")))
+                continue
             running = emp_contracts.filtered(lambda c: c.state in ('open', 'close'))
             if not running:
                 excluded.append((employee, emp_contracts[:1], _("Contract not started yet (status New)")))
@@ -434,6 +449,7 @@ class PayrollCountryBatch(models.Model):
             'company_name': contract.company_id.name or emp.company_id.name,
             'contract_ref': contract.name or False,
             'reason': reason,
+            'removed': emp in self.sudo().removed_employee_ids,
         }) for emp, contract, reason in excluded]})
         lines = self.sudo().line_ids
         lines._refresh_snapshot()
@@ -446,8 +462,15 @@ class PayrollCountryBatch(models.Model):
                          n=len(lines), x=len(excluded)))
         return self._notify(_("Fetch Employees"),
                             _("%(n)s employee(s) fetched and calculated (%(e)s with errors), %(x)s not fetched.",
-                              n=len(lines), e=self.error_count, x=len(excluded)),
+                              n=len(lines), e=self.error_count, x=len(excluded)) + self._hold_text(),
                             'danger' if self.error_count else ('success' if lines else 'warning'))
+
+    def _hold_text(self):
+        held = self.sudo().line_ids.filtered('pending_leave_count')
+        if not held:
+            return ''
+        return ' ' + _("On hold (leave awaiting approval, not calculated): %s.") % ', '.join(
+            held.mapped('employee_name'))
 
     # ------------------------------------------------------------ calculate
     @scoped
@@ -465,8 +488,183 @@ class PayrollCountryBatch(models.Model):
         self._log(body=_("Payroll calculated for %s employee(s) with the Payroll salary rules.") % len(lines))
         return self._notify(_("Calculate Payroll"),
                             _("%(n)s calculated - %(e)s error(s), %(w)s warning(s).",
-                              n=len(lines), e=self.error_count, w=self.warning_count),
+                              n=len(lines), e=self.error_count, w=self.warning_count) + self._hold_text(),
                             'danger' if self.error_count else 'success')
+
+    # ------------------------------------------------------------ Consolidated Sheet (popup)
+    def action_open_sheet(self):
+        """Consolidated Sheet: every employee of this payroll in one spreadsheet (popup) with the
+        values the payslip prints; typed values are taken as they are."""
+        self.ensure_one()
+        self._check_officer_rights()
+        if self.state not in ('calculated', 'resubmit'):
+            raise UserError(_("The Consolidated Sheet is available once the payroll is Calculated."))
+        return {
+            'type': 'ir.actions.client',
+            'tag': 'payroll_country_sheet',
+            'name': _("Consolidated Sheet - %s") % self.name,
+            'target': 'new',
+            'params': {'batch_id': self.id},
+            'context': {'dialog_size': 'extra-large', 'footer': False},
+        }
+
+    def _sheet_columns(self):
+        country = 'india' if self.pf_esi_enabled else 'dubai'
+        return [col for col in SHEET_COLUMNS if col[5] in (None, country)]
+
+    def sheet_data(self):
+        """Columns and rows of the Consolidated Sheet (static/src/sheet)."""
+        self.ensure_one()
+        self._check_officer_rights()
+        cols = self._sheet_columns()
+        editable = self.state in EDITABLE_STATES
+        rows = []
+        for line in self.sudo().line_ids.sorted(lambda l: ((l.employee_name or '').lower(), l.id)):
+            values = {}
+            for key, _label, _group, kind, _edit, _country in cols:
+                value = line[key]
+                if kind in ('days', 'hours', 'money'):
+                    value = float_round(value or 0.0, 2)
+                elif kind == 'int':
+                    value = int(value or 0)
+                elif kind == 'bool':
+                    value = bool(value)
+                elif kind == 'date':
+                    value = fields.Date.to_string(value) if value else ''
+                else:
+                    value = value or ''
+                values[key] = value
+            saved = line.sheet_saved_on and fields.Datetime.context_timestamp(self, line.sheet_saved_on)
+            rows.append({
+                'id': line.id,
+                'values': values,
+                'readonly': [] if line.pf_esi_applies else sorted(SHEET_PF_ONLY),
+                # Loss of Pay preview on the sheet (same arithmetic as _lop_amount_preview)
+                'wage': line.contract_wage or 0.0,
+                'sick_deduction': line.sick_deduction or 0.0,
+                # India, Loss of Pay Reduces the Monthly CTC: no Loss of Pay deduction, LOP comes off the CTC
+                'lop_in_ctc': line._lop_in_ctc(),
+                'ctc': line.contract_ctc or 0.0,
+                'lop_manual': 'lop_amount' in line._manual(),
+                'hold': line.pending_leave_count,
+                'saved': saved.strftime('%d/%m/%Y %H:%M') if saved else '',
+                'saved_by': line.sheet_saved_by.name or '',
+            })
+        return {
+            'batch': {'id': self.id, 'name': self.name, 'period': self.period_label or '',
+                      'state': dict(STATES)[self.state], 'editable': editable,
+                      'currency': self.currency_id.name or '',
+                      'absent_is_lop': bool(self.payroll_country_id.absent_is_lop)},
+            'columns': [{'key': key, 'label': label, 'group': group, 'kind': kind,
+                         'editable': edit and editable}
+                        for key, label, group, kind, edit, _country in cols],
+            'rows': rows,
+        }
+
+    def _sheet_value(self, kind, value):
+        if kind == 'bool':
+            if isinstance(value, str):
+                return value.strip().lower() in ('1', 'y', 'yes', 'true', 'x')
+            return bool(value)
+        if kind == 'int':
+            return int(round(self._sheet_value('days', value)))
+        if kind in ('days', 'hours', 'money'):
+            if value in (None, False, ''):
+                return 0.0
+            try:
+                return float(value)
+            except (TypeError, ValueError):
+                raise UserError(_('"%s" is not a number.') % value)
+        if kind == 'date':
+            return value or False
+        return (value or '').strip() if isinstance(value, str) else (value or False)
+
+    def sheet_save(self, changes, saved_ids=None):
+        """Typed cells {line id: {field: value}} written as typed (no checks: context payroll_sheet),
+        each payslip recalculated; those lines (and saved_ids) are stamped Saved as Draft. The typed
+        cells that changed are noted in each employee's payroll chatter (_sheet_log_changes).
+        Returns the refreshed sheet."""
+        self.ensure_one()
+        self._check_officer_rights()
+        self._check_editable()
+        columns = [(key, label, kind) for key, label, _g, kind, edit, _c in self._sheet_columns() if edit]
+        kinds = {key: kind for key, _label, kind in columns}
+        Line = self.env['payroll.country.line'].with_context(**{SHEET_CTX: True})
+        touched = Line.browse()
+        for line_id, cells in (changes or {}).items():
+            line = Line.browse(int(line_id))
+            if line.sudo().batch_id != self:
+                raise UserError(_("That employee is not in this payroll."))
+            vals = {key: self._sheet_value(kinds[key], value) for key, value in cells.items() if key in kinds}
+            typed = [col for col in columns if col[0] in vals]
+            before = {key: self._sheet_text(kind, line.sudo()[key]) for key, _label, kind in typed}
+            if 'paid_days' in vals and 'lop_days' not in vals:
+                working = vals.get('working_days', line.sudo().working_days)
+                vals['lop_days'] = float_round(max(working - vals['paid_days'], 0.0), 2)
+            vals.pop('paid_days', None)
+            if vals:
+                try:
+                    line.write(vals)
+                except (UserError, ValidationError) as exc:
+                    raise UserError(_("%(name)s: %(error)s", name=line.sudo().employee_name, error=exc.args[0]))
+                self._sheet_log_changes(line, typed, before)
+            touched |= line
+        touched |= Line.browse([int(i) for i in saved_ids or []]).filtered(lambda l: l.sudo().batch_id == self)
+        if touched:
+            touched.sudo()._system_write({'sheet_saved_on': fields.Datetime.now(),
+                                          'sheet_saved_by': self.env.uid})
+            self._log(body=_("Consolidated Sheet: saved as draft by %(user)s - %(names)s.",
+                             user=self.env.user.name, names=', '.join(touched.sudo().mapped('employee_name'))))
+        return self.sheet_data()
+
+    @api.model
+    def _sheet_text(self, kind, value):
+        """A sheet value as it is written in the chatter."""
+        if kind == 'bool':
+            return _("Yes") if value else _("No")
+        if kind == 'int':
+            return str(int(value or 0))
+        if kind in ('days', 'hours', 'money'):
+            return '{:,.2f}'.format(float_round(value or 0.0, 2) or 0.0)
+        if kind == 'date':
+            return value.strftime('%d/%m/%Y') if value else _("(empty)")
+        return str(value) if value else _("(empty)")
+
+    def _sheet_log_changes(self, line, typed, before):
+        """Audit trail of the Consolidated Sheet: one note per employee row and save, in that
+        employee's payroll chatter, by the user who typed. Only typed cells whose value really changed;
+        what the payroll recalculates from them is not listed. Posted as 'notification', not 'comment':
+        Odoo lets nobody edit or delete such a note from the chatter."""
+        line = line.sudo()
+        rows = []
+        for key, label, kind in typed:
+            after = self._sheet_text(kind, line[key])
+            if after != before[key]:
+                rows.append(Markup("<tr><td>%s</td><td>%s</td><td>%s</td></tr>") % (label, before[key], after))
+        if not rows:
+            return
+        now = fields.Datetime.context_timestamp(self, fields.Datetime.now())
+        body = Markup(
+            "<div><b>%s</b><br/>%s: %s<br/>%s: %s</div>"
+            "<table class=\"table table-sm table-bordered mt-1 mb-0\"><thead><tr><th>%s</th><th>%s</th><th>%s</th></tr>"
+            "</thead><tbody>%s</tbody></table>"
+        ) % (_("Consolidated Sheet - manual change"),
+             _("User Name"), self.env.user.name,
+             _("Date & Time"), '%s (%s)' % (now.strftime('%d/%m/%Y %H:%M:%S'), now.tzinfo),
+             _("Field Name"), _("Previous Value"), _("Updated Value"), Markup('').join(rows))
+        line.message_post(body=body, author_id=self.env.user.partner_id.id,
+                          message_type='notification', subtype_xmlid='mail.mt_note')
+
+    def sheet_submit(self, changes=None):
+        """Consolidated Sheet > Submit for Approval: typed cells saved first, then the same
+        Submit for Approval as on the batch."""
+        self.ensure_one()
+        if changes:
+            self.sheet_save(changes)
+        res = self.action_submit()
+        params = res.get('params', {})
+        return {'submitted': self.state == 'submitted', 'title': params.get('title'),
+                'message': params.get('message'), 'type': params.get('type')}
 
     @scoped
     def action_recalculate(self):
@@ -493,7 +691,12 @@ class PayrollCountryBatch(models.Model):
         if missing:
             problems.append(_("%(n)s eligible employee(s) are not in the batch (e.g. %(names)s) - run Fetch Employees.",
                               n=len(missing), names=', '.join(e.name for e in missing[:5])))
-        not_calc = lines.filtered(lambda l: l.state == 'draft')
+        held = lines._leave_hold_lines()
+        if held:
+            problems.append(_("%(n)s employee(s) ON HOLD - leave awaiting approval: %(names)s. Approve or reject "
+                              "the leave in Leave and Recalculate, or Remove the employee from this payroll.",
+                              n=len(held), names=', '.join(held.mapped('employee_name'))))
+        not_calc = lines.filtered(lambda l: l.state == 'draft') - held
         if not_calc:
             problems.append(_("%s employee(s) not calculated - run Calculate Payroll.") % len(not_calc))
         lines._validate(deep=True)
@@ -598,6 +801,12 @@ class PayrollCountryBatch(models.Model):
     def action_approve(self):
         self.ensure_one()
         self._check_approver()
+        held = self.sudo().line_ids._leave_hold_lines()
+        if held:
+            # leave applied for after the submission: never pay over a leave still waiting for a decision
+            raise UserError(_("Cannot approve: leave is awaiting approval for %s. Approve or reject that leave "
+                              "first, then use Resubmission so the payroll is recalculated and submitted again.")
+                            % ', '.join(held.mapped('employee_name')))
         self._system_write({'approved_user_ids': [(4, self.env.uid)]})
         self._finalize_approval()
         return self._notify(_("Approved"), _("Payroll approved. The %s Payroll Officers and the Payroll Managers "

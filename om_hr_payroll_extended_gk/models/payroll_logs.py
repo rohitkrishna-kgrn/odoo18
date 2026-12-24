@@ -1,4 +1,4 @@
-from odoo import fields, models
+from odoo import _, fields, models
 
 SEND_STATUS = [
     ('pending', 'Pending'),
@@ -27,8 +27,14 @@ class PayrollCountryLineLeave(models.Model):
     treatment = fields.Selection([
         ('paid', 'Paid Leave'),
         ('unpaid', 'Unpaid (Loss of Pay)'),
+        ('excess', 'Beyond Balance (Loss of Pay)'),
+        ('pending', 'Awaiting Approval (payroll on hold)'),
+        ('absent', 'Absent Without Leave (Loss of Pay)'),
+        ('other_period', 'Other Payroll Period (not counted)'),
         ('permission', 'Permission (hours)'),
         ('sick_dubai', 'Dubai Sick Leave (Full/Half Pay)'),
+        ('refused_absent', 'Rejected, Not Attended (Loss of Pay)'),
+        ('refused_unrecorded', 'Rejected, No Attendance Recorded (check)'),
     ], string='Payroll Treatment')
     state = fields.Char(string='Status')
 
@@ -63,6 +69,19 @@ class PayrollCountryExcluded(models.Model):
     company_name = fields.Char(string='Company')
     contract_ref = fields.Char(string='Contract')
     reason = fields.Char(string='Reason Not Fetched')
+    removed = fields.Boolean(string='Removed Manually',
+                             help="Taken out of this payroll with Remove from Payroll: Add Back includes the "
+                                  "employee again.")
+
+    def action_add_back(self):
+        self.ensure_one()
+        batch = self.batch_id
+        batch._check_officer_rights()
+        batch._check_editable()
+        batch.sudo()._system_write({'removed_employee_ids': [(3, self.employee_id.id)]})
+        batch._log(body=_("%s added back to this payroll.") % self.employee_name)
+        batch.action_fetch_employees()
+        return {'type': 'ir.actions.client', 'tag': 'soft_reload'}
 
 
 class PayrollCountryNotifyLog(models.Model):

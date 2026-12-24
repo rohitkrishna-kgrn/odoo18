@@ -30,6 +30,8 @@
                             <field name="country_id" options="{'no_create': True}"/>
                             <field name="leave_location"/>
                             <field name="reference_code"/>
+                            <field name="absent_is_lop"/>
+                            <field name="lop_reduces_ctc" invisible="leave_location != 'india'"/>
                             <field name="sequence"/>
                             <field name="active" invisible="1"/>
                         </group>
@@ -48,6 +50,8 @@
                             <field name="pf_wage_cap"/>
                             <field name="pf_employee_rate"/>
                             <field name="pf_employer_rate"/>
+                            <field name="pf_eps_rate"/>
+                            <field name="pf_wage_from_basic"/>
                             <field name="esi_wage_threshold"/>
                             <field name="esi_employee_rate"/>
                             <field name="esi_employer_rate"/>

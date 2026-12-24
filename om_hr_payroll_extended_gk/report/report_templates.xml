@@ -158,6 +158,7 @@
                                     <th class="gs" t-att-colspan="len([c for c in cols if c[0] == 'att'])">Attendance (days)</th>
                                     <th class="gs" t-att-colspan="len([c for c in cols if c[0] == 'earn'])">Earnings</th>
                                     <th class="gs" t-att-colspan="len([c for c in cols if c[0] == 'ded'])">Deductions</th>
+                                    <th class="gs" t-if="any(c[0] == 'emp' for c in cols)" t-att-colspan="len([c for c in cols if c[0] == 'emp'])">Employer Contributions</th>
                                     <th class="blank gs" colspan="2"/>
                                 </tr>
                                 <tr>

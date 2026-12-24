@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="om_hr_payroll_extended_gk.PayrollSheet">
+        <div class="o_pcs">
+            <div t-if="state.loading" class="o_pcs_loading"><i class="fa fa-spinner fa-spin"/> Loading the sheet...</div>
+            <t t-else="">
+                <!-- toolbar -->
+                <div class="o_pcs_ribbon">
+                    <button class="o_pcs_tool" t-att-disabled="state.busy or !batch.editable" t-on-click="() => this.saveAll()"
+                            title="Save every changed row as draft (Ctrl+S)">
+                        <i class="fa fa-floppy-o"/> Save All as Draft
+                    </button>
+                    <button class="o_pcs_tool" t-att-disabled="state.busy" t-on-click="() => this.undo()" title="Undo (Ctrl+Z)">
+                        <i class="fa fa-undo"/> Undo
+                    </button>
+                    <span class="o_pcs_sep"/>
+                    <div class="o_pcs_info">
+                        <i class="fa fa-file-excel-o o_pcs_xl"/>
+                        <span class="fw-bold" t-esc="batch.name"/>
+                        <span class="text-muted" t-esc="batch.period"/>
+                        <span class="o_pcs_state" t-esc="batch.state"/>
+                        <span class="text-muted" t-if="batch.currency">Amounts in <t t-esc="batch.currency"/></span>
+                    </div>
+                    <div class="o_pcs_actions">
+                        <button class="btn btn-primary" t-att-disabled="state.busy or !batch.editable" t-on-click="() => this.onSubmit()">
+                            <i class="fa fa-paper-plane"/> Submit for Approval
+                        </button>
+                        <button class="btn btn-secondary" t-att-disabled="state.busy" t-on-click="() => this.onClose()">Close</button>
+                    </div>
+                </div>
+                <!-- name box + formula bar -->
+                <div class="o_pcs_formula">
+                    <div class="o_pcs_namebox" t-esc="nameBox"/>
+                    <div class="o_pcs_fx"><i>fx</i></div>
+                    <input class="o_pcs_formula_input" type="text" t-att-value="formulaText"
+                           t-att-readonly="formulaReadonly" t-on-focus="() => this.onFormulaFocus()"
+                           t-on-input="(ev) => this.onEditorInput(ev)" t-on-keydown="(ev) => this.onFormulaKeydown(ev)"
+                           t-on-blur="() => this.onFormulaBlur()"/>
+                </div>
+                <!-- the sheet -->
+                <div class="o_pcs_grid" t-ref="grid" tabindex="0" t-on-keydown="(ev) => this.onGridKeydown(ev)">
+                    <div t-if="!rows.length" class="o_pcs_empty">No employees in this payroll.</div>
+                    <table t-else="" class="o_pcs_table" t-att-style="tableStyle">
+                        <colgroup>
+                            <col style="width: 46px;"/>
+                            <t t-foreach="columns" t-as="col" t-key="col.key">
+                                <col t-att-style="colStyle(col_index)"/>
+                            </t>
+                            <col style="width: 170px;"/>
+                        </colgroup>
+                        <thead>
+                            <tr class="o_pcs_letters">
+                                <th class="o_pcs_corner" t-on-mousedown="(ev) => this.onCornerMouseDown(ev)"/>
+                                <t t-foreach="columns" t-as="col" t-key="col.key">
+                                    <th t-att-class="letterClass(col_index)" t-att-style="stickyStyle(col_index)"
+                                        t-on-mousedown="(ev) => this.selectColumn(ev, col_index)">
+                                        <t t-esc="letter(col_index)"/>
+                                    </th>
+                                </t>
+                                <th class="o_pcs_actcol o_pcs_actcol_head"/>
+                            </tr>
+                            <tr class="o_pcs_groups">
+                                <th class="o_pcs_rownum o_pcs_rownum_head">1</th>
+                                <t t-foreach="groupSpans" t-as="span" t-key="span.start">
+                                    <th t-att-colspan="span.span" t-att-class="groupClass(span)" t-att-style="groupStyle(span)">
+                                        <t t-esc="span.label"/>
+                                    </th>
+                                </t>
+                                <th class="o_pcs_actcol o_pcs_actcol_head"/>
+                            </tr>
+                            <tr class="o_pcs_labels">
+                                <th class="o_pcs_rownum o_pcs_rownum_head">2</th>
+                                <t t-foreach="columns" t-as="col" t-key="col.key">
+                                    <th t-att-class="labelClass(col_index)" t-att-style="stickyStyle(col_index)"
+                                        t-att-title="col.editable ? '' : 'Calculated'">
+                                        <t t-esc="col.label"/>
+                                    </th>
+                                </t>
+                                <th class="o_pcs_actcol o_pcs_actcol_head o_pcs_label">Save as Draft</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <t t-foreach="rows" t-as="row" t-key="row.id">
+                                <tr>
+                                    <th t-att-class="rowHeadClass(row_index, row)" t-att-title="rowTitle(row)"
+                                        t-on-mousedown="(ev) => this.selectRow(ev, row_index)">
+                                        <t t-esc="rowNumber(row_index)"/>
+                                    </th>
+                                    <t t-foreach="columns" t-as="col" t-key="col.key">
+                                        <td t-att-class="cellClass(row_index, col_index)" t-att-style="stickyStyle(col_index)"
+                                            t-on-mousedown="(ev) => this.onCellMouseDown(ev, row_index, col_index)"
+                                            t-on-mouseenter="() => this.onCellMouseEnter(row_index, col_index)"
+                                            t-on-dblclick="() => this.onCellDblClick(row_index, col_index)">
+                                            <input t-if="isEditing(row_index, col_index)" t-ref="cellEditor" type="text"
+                                                   class="o_pcs_editor" t-att-value="state.editing.value"
+                                                   t-on-input="(ev) => this.onEditorInput(ev)"
+                                                   t-on-keydown="(ev) => this.onEditorKeydown(ev)"
+                                                   t-on-blur="() => this.onEditorBlur()"/>
+                                            <t t-else="" t-esc="display(row, col)"/>
+                                        </td>
+                                    </t>
+                                    <td class="o_pcs_actcol">
+                                        <button t-att-class="saveButtonClass(row)" t-att-disabled="state.busy or !batch.editable"
+                                                t-on-mousedown="(ev) => ev.stopPropagation()"
+                                                t-on-click="() => this.saveRow(row)">
+                                            <i class="fa fa-floppy-o"/> Save as Draft
+                                        </button>
+                                        <i t-if="row.saved" class="fa fa-check-circle o_pcs_saved" t-att-title="savedTitle(row)"/>
+                                    </td>
+                                </tr>
+                            </t>
+                        </tbody>
+                        <tbody>
+                            <tr class="o_pcs_totalrow">
+                                <th class="o_pcs_rownum o_pcs_rownum_total"><t t-esc="totalRowNumber"/></th>
+                                <t t-foreach="columns" t-as="col" t-key="col.key">
+                                    <td t-att-class="totalClass(col, col_index)" t-att-style="stickyStyle(col_index)">
+                                        <t t-esc="totalText(col)"/>
+                                    </td>
+                                </t>
+                                <td class="o_pcs_actcol o_pcs_total"/>
+                            </tr>
+                        </tbody>
+                        <tbody class="o_pcs_filler">
+                            <t t-foreach="fillerRows" t-as="num" t-key="num">
+                                <tr>
+                                    <th class="o_pcs_rownum"><t t-esc="num"/></th>
+                                    <t t-foreach="columns" t-as="col" t-key="col.key">
+                                        <td t-att-class="col_index &lt; 2 ? 'o_pcs_frozen' + (col_index === 1 ? ' o_pcs_freeze_edge' : '') : ''"
+                                            t-att-style="stickyStyle(col_index)"/>
+                                    </t>
+                                    <td class="o_pcs_actcol"/>
+                                </tr>
+                            </t>
+                        </tbody>
+                    </table>
+                </div>
+                <!-- status bar -->
+                <div class="o_pcs_statusbar">
+                    <div class="o_pcs_tab"><i class="fa fa-table"/> <t t-esc="batch.name"/></div>
+                    <span class="o_pcs_mode" t-esc="modeText"/>
+                    <span class="o_pcs_hint">Type to edit · F2 / double-click edits the cell · Enter / Tab / arrows move · Ctrl+C / Ctrl+V copy and paste with Excel · Ctrl+D fills down · Delete clears · Ctrl+Z undo</span>
+                    <span class="o_pcs_stats" t-esc="rangeStats"/>
+                    <span class="o_pcs_count" t-esc="countText"/>
+                </div>
+            </t>
+        </div>
+    </t>
+</templates>

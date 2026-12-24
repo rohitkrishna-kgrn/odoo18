@@ -37,5 +37,40 @@
             <field name="appears_on_payslip" eval="True"/>
             <field name="note">India: Gross / 30 x 4% x 30 when Work From Home is ticked on the Country Payroll line (not computed by any structure).</field>
         </record>
+        <!-- Employer EPS / EPF / ESI (India): Company Contribution lines on the payslip, set by Country
+             Payroll; Employer Contributions, paid on top of the salary (not taken off Net). -->
+        <record id="rule_payroll_employer_eps" model="hr.salary.rule">
+            <field name="name">Employer EPS (Employer Contribution)</field>
+            <field name="code">PAYROLL_ER_EPS</field>
+            <field name="category_id" ref="om_hr_payroll.COMP"/>
+            <field name="sequence">190</field>
+            <field name="condition_select">none</field>
+            <field name="amount_select">fix</field>
+            <field name="amount_fix">0.0</field>
+            <field name="appears_on_payslip" eval="True"/>
+            <field name="note">India: employer pension share, 8.33% of the PF wage (rounded up). Employer Contribution: paid on top of the salary, not deducted from Net.</field>
+        </record>
+        <record id="rule_payroll_employer_epf" model="hr.salary.rule">
+            <field name="name">Employer EPF (Employer Contribution)</field>
+            <field name="code">PAYROLL_ER_EPF</field>
+            <field name="category_id" ref="om_hr_payroll.COMP"/>
+            <field name="sequence">191</field>
+            <field name="condition_select">none</field>
+            <field name="amount_select">fix</field>
+            <field name="amount_fix">0.0</field>
+            <field name="appears_on_payslip" eval="True"/>
+            <field name="note">India: employer PF 12% of the PF wage minus Employer EPS (3.67%). Employer Contribution: paid on top of the salary, not deducted from Net.</field>
+        </record>
+        <record id="rule_payroll_employer_esi" model="hr.salary.rule">
+            <field name="name">Employer ESI (Employer Contribution)</field>
+            <field name="code">PAYROLL_ER_ESI</field>
+            <field name="category_id" ref="om_hr_payroll.COMP"/>
+            <field name="sequence">192</field>
+            <field name="condition_select">none</field>
+            <field name="amount_select">fix</field>
+            <field name="amount_fix">0.0</field>
+            <field name="appears_on_payslip" eval="True"/>
+            <field name="note">India: employer ESI 3.25% of the salary after LOP (rounded up), when the employee ESI applies. Employer Contribution: paid on top of the salary, not deducted from Net.</field>
+        </record>
     </data>
 </odoo>

@@ -21,6 +21,10 @@
                             invisible="batch_state != 'approved' or email_status not in ('sent', 'queued')"
                             confirm="This payslip was already emailed. Send it again?"
                             groups="om_hr_payroll.group_hr_payroll_user"/>
+                    <button name="action_remove_from_payroll" type="object" string="Remove from Payroll"
+                            invisible="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"
+                            confirm="Remove this employee from this payroll? Fetch Employees will leave them out until you press Add Back under Not Fetched."
+                            groups="om_hr_payroll.group_hr_payroll_user"/>
                     <field name="state" widget="statusbar" statusbar_visible="draft,calculated,submitted,approved"/>
                 </header>
                 <sheet>
@@ -28,7 +32,7 @@
                         <field name="validation_message" readonly="1"/>
                     </div>
                     <div class="oe_title">
-                        <h2><field name="employee_name" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/></h2>
+                        <h2><field name="employee_name" readonly="1"/></h2>
                         <div class="text-muted">
                             <field name="batch_id" readonly="1" options="{'no_open': True}"/> ·
                             <field name="company_name" readonly="1" class="oe_inline"/>
@@ -49,6 +53,7 @@
                             <field name="currency_id" invisible="1"/>
                             <field name="pf_india" invisible="1"/>
                             <field name="pf_esi_applies" invisible="1"/>
+                            <field name="is_stipend" invisible="1"/>
                         </group>
                     </group>
                     <notebook>
@@ -56,75 +61,76 @@
                             <group>
                                 <group>
                                     <field name="employee_id" readonly="1" options="{'no_open': True}"/>
-                                    <field name="employee_code" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
-                                    <field name="department_name" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
-                                    <field name="job_name" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
+                                    <field name="employee_code" readonly="1"/>
+                                    <field name="department_name" readonly="1"/>
+                                    <field name="job_name" readonly="1"/>
                                     <field name="company_id" readonly="1" options="{'no_open': True}"/>
                                 </group>
                                 <group>
                                     <field name="country_id" readonly="1" options="{'no_open': True}"/>
                                     <field name="leave_country" readonly="1"/>
-                                    <field name="joining_date" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
-                                    <field name="employee_status" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
-                                    <field name="work_location" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
-                                    <field name="work_email" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
+                                    <field name="joining_date" readonly="1"/>
+                                    <field name="employee_status" readonly="1"/>
+                                    <field name="work_location" readonly="1"/>
+                                    <field name="work_email" readonly="1"/>
                                 </group>
                             </group>
-                            <div class="text-muted">These values are the employee's own: a value typed here is saved on the employee too (Department / Work Location: type the exact name of an existing one), and a change made on the employee shows here. Employee Status applies to this payroll only.</div>
+                            <div class="text-muted">Read from the employee: a change made on the employee shows here. Only the Attendance and Leave tabs can be changed in this form.</div>
                         </page>
                         <page string="Contract Details" name="contract">
                             <group>
                                 <group>
-                                    <field name="contract_ref" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
-                                    <field name="contract_start" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
-                                    <field name="contract_end" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
-                                    <field name="contract_state" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
-                                    <field name="window_from" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
-                                    <field name="window_to" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
+                                    <field name="contract_ref" readonly="1"/>
+                                    <field name="contract_start" readonly="1"/>
+                                    <field name="contract_end" readonly="1"/>
+                                    <field name="contract_state" readonly="1"/>
+                                    <field name="window_from" readonly="1"/>
+                                    <field name="window_to" readonly="1"/>
                                 </group>
                                 <group>
-                                    <field name="structure_name" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
-                                    <field name="schedule_name" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
+                                    <field name="structure_name" readonly="1"/>
+                                    <field name="schedule_name" readonly="1"/>
                                 </group>
                             </group>
                             <group string="Salary Components (from the contract)">
                                 <group string="Earnings">
-                                    <field name="contract_wage" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
-                                    <field name="contract_basic" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
-                                    <field name="contract_hra" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
-                                    <field name="contract_da" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
-                                    <field name="contract_travel" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
-                                    <field name="contract_medical" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
-                                    <field name="contract_other_allowance" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
+                                    <field name="contract_wage" readonly="1"/>
+                                    <field name="contract_basic" readonly="1"/>
+                                    <field name="contract_hra" readonly="1"/>
+                                    <field name="contract_da" readonly="1"/>
+                                    <field name="contract_travel" readonly="1"/>
+                                    <field name="contract_medical" readonly="1"/>
+                                    <field name="contract_other_allowance" readonly="1"/>
                                 </group>
-                                <group string="Deductions">
+                                <group string="Deductions" invisible="is_stipend">
                                     <field name="contract_esi" readonly="1" invisible="not pf_esi_applies"/>
-                                    <field name="contract_pt" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
-                                    <field name="contract_other_deduction" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
+                                    <field name="contract_pt" readonly="1"/>
+                                    <field name="contract_tds" readonly="1" invisible="not pf_esi_applies"/>
+                                    <field name="contract_other_deduction" readonly="1"/>
                                     <field name="contract_epf" readonly="1" invisible="not pf_esi_applies"/>
                                 </group>
                             </group>
-                            <div class="text-muted">These are the contract values the Payroll salary rules read. A value typed here is saved on the employee's contract too (and every open payroll of this contract follows it), then the payslip is recalculated; a change made on the contract shows here the same way. Payable From / To apply to this payroll only. Structure and Working Schedule: type the exact name of an existing one. EPF and ESI amounts here are not deducted as such: with the Salary Administration formula (India) a non-zero EPF / ESI on the contract only means PF / ESI applies; the amounts are calculated, or typed on the Salary Components tab. India: Basic and the allowances paid follow the India Basic rule, so they can differ from the contract.</div>
+                            <div class="text-muted">The contract values the Payroll salary rules read: a change made on the contract shows here and the payslip is recalculated. India: Basic and the allowances paid follow the India Basic rule, so they can differ from the contract.</div>
                         </page>
                         <page string="Bank Details" name="bank">
                             <group>
                                 <group>
-                                    <field name="bank_id" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')" options="{'no_open': True}"
+                                    <field name="bank_id" readonly="1" options="{'no_open': True}"
                                            context="{'default_country': country_id}"/>
                                     <field name="bank_name" readonly="1" invisible="bank_id or not bank_name"/>
-                                    <field name="bank_holder" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
-                                    <field name="bank_branch" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
+                                    <field name="bank_holder" readonly="1"/>
+                                    <field name="bank_branch" readonly="1"/>
                                 </group>
                                 <group>
                                     <field name="bank_account_masked" readonly="1"/>
                                     <field name="bank_iban_masked" readonly="1"/>
-                                    <field name="bank_account" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
-                                    <field name="bank_iban" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
-                                    <field name="bank_ifsc" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
-                                    <field name="bank_route" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
+                                    <field name="bank_account" readonly="1"/>
+                                    <field name="bank_iban" readonly="1"/>
+                                    <field name="bank_ifsc" readonly="1"/>
+                                    <field name="bank_route" readonly="1"/>
                                 </group>
                             </group>
-                            <div class="text-muted">Read from the employee (HR Settings &gt; Payroll Info and Bank Details). A value typed here is saved on the employee too (bank details are not validated); a change made on the employee shows here the same way.</div>
+                            <div class="text-muted">Read from the employee (HR Settings &gt; Payroll Info and Bank Details); a change made on the employee shows here.</div>
                         </page>
                         <page string="Attendance" name="attendance">
                             <group>
@@ -132,33 +138,52 @@
                                     <field name="total_days" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
                                     <field name="working_days" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
                                     <field name="present_days" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
-                                    <field name="absent_days" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
+                                    <field name="lop_days" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
+                                    <field name="min_lop_days" readonly="1" invisible="not min_lop_days"
+                                           string="LOP from records"/>
+                                    <field name="lop_typed" invisible="1"/>
                                     <field name="half_days" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
                                     <field name="out_of_contract_days" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
                                 </group>
                                 <group>
                                     <field name="weekly_off_days" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
+                                    <field name="unpaid_weekly_off_days" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"
+                                           decoration-danger="unpaid_weekly_off_days"/>
+                                    <field name="sandwich_days" invisible="not sandwich_days"/>
                                     <field name="public_holidays" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
                                     <field name="late_arrivals" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
                                     <field name="late_deduct_days" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
                                     <field name="worked_hours" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')" widget="float_time"/>
-                                    <field name="work_from_home" invisible="not pf_esi_applies" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
+                                    <field name="work_from_home" invisible="not pf_esi_applies or is_stipend" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
                                     <field name="overtime_hours" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')" widget="float_time"/>
                                 </group>
                             </group>
+                        </page>
+                        <page string="Weekly Offs" name="weekly_offs" invisible="not weekly_off_detail">
+                            <field name="weekly_off_detail" nolabel="1"/>
                         </page>
                         <page string="Leave" name="leave">
                             <group>
                                 <group>
                                     <field name="paid_leave_days" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
                                     <field name="unpaid_leave_days" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
+                                    <field name="absent_lop_days" readonly="1" decoration-danger="absent_lop_days &gt; 0"/>
+                                    <field name="lop_days" readonly="1" string="Total Loss of Pay Days"/>
                                 </group>
                                 <group>
-                                    <field name="pending_leave_count" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
+                                    <field name="pending_leave_count" readonly="1"
+                                           decoration-danger="pending_leave_count &gt; 0"/>
                                 </group>
                             </group>
-                            <field name="leave_detail_ids" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')">
-                                <list editable="bottom">
+                            <div class="alert alert-danger" role="alert" invisible="not pending_leave_count">
+                                <strong>On hold.</strong> This employee has leave awaiting approval in this period, so
+                                the salary is not calculated and the payroll cannot be submitted or approved. Approve or reject
+                                the leave in Leave, then press Recalculate, or use Remove from Payroll.
+                            </div>
+                            <field name="leave_detail_ids" readonly="1">
+                                <list decoration-danger="treatment in ('pending', 'excess', 'unpaid', 'refused_absent', 'absent')"
+                                      decoration-warning="treatment == 'refused_unrecorded'"
+                                      decoration-muted="treatment in ('permission', 'other_period')">
                                     <field name="leave_type"/>
                                     <field name="date_from"/>
                                     <field name="date_to"/>
@@ -168,30 +193,49 @@
                                     <field name="state"/>
                                 </list>
                             </field>
-                            <div class="text-muted">Only approved leave counts. Paid / unpaid follows the leave type exactly as the Payroll worked days do (Loss of Pay type = unpaid).</div>
+                            <div class="text-muted">Read from Leave on every Fetch / Recalculate. Approved leave is paid or unpaid by its type (Loss of Pay type = unpaid);
+                                days beyond the leave balance at approval are a separate Loss of Pay row; leave awaiting approval is listed but
+                                never counted and puts the employee on hold. Draft (not submitted) leave is ignored. A working day with no
+                                attendance and no approved leave is Absent Without Leave = Loss of Pay until a leave is applied for and approved. Weekly offs and public
+                                holidays inside a leave are not counted as leave days.</div>
                         </page>
                         <page string="Salary Components" name="salary">
+                            <div class="alert alert-info mb-2" role="status" invisible="not is_stipend">
+                                Stipend contract (Salary Structure Type with No Deductions): no PF, ESI, PT, TDS, Work From Home
+                                or other deduction and no Employer Contributions. Only Loss of Pay for absence is deducted.
+                            </div>
                             <group>
                                 <group string="Earnings">
-                                    <field name="lop_days" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
-                                    <field name="basic" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
-                                    <field name="hra" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
-                                    <field name="other_allowances" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
-                                    <field name="overtime_amount" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
-                                    <field name="other_earnings" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
+                                    <field name="basic" readonly="1"/>
+                                    <field name="hra" readonly="1"/>
+                                    <field name="other_allowances" readonly="1"/>
+                                    <field name="overtime_amount" readonly="1"/>
+                                    <field name="other_earnings" readonly="1"/>
                                     <field name="gross" readonly="1"/>
                                 </group>
                                 <group string="Deductions">
                                     <field name="pf_esi_mode" invisible="1"/>
-                                    <field name="pf_esi_entry" widget="radio" options="{'horizontal': true}" invisible="not pf_esi_applies" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
-                                    <field name="epf" invisible="not pf_esi_applies" readonly="pf_esi_entry == 'formula' or batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
-                                    <field name="esi" invisible="not pf_esi_applies" readonly="pf_esi_entry == 'formula' or batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
-                                    <field name="lop_amount" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
-                                    <field name="other_deductions" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
-                                    <field name="wfh_deduction" invisible="not work_from_home and not wfh_deduction"/>
-                                    <field name="total_other_deductions" invisible="not work_from_home and not wfh_deduction"/>
+                                    <field name="pf_esi_entry" widget="radio" options="{'horizontal': true}" invisible="not pf_esi_applies or is_stipend" readonly="1"/>
+                                    <field name="epf" invisible="not pf_esi_applies or is_stipend" readonly="1"/>
+                                    <field name="esi" invisible="not pf_esi_applies or is_stipend" readonly="1"/>
+                                    <field name="pf_employer_eps" invisible="not pf_esi_applies or is_stipend" readonly="1"/>
+                                    <field name="pf_employer_epf" invisible="not pf_esi_applies or is_stipend" readonly="1"/>
+                                    <field name="lop_amount" readonly="1"/>
+                                    <field name="other_deductions" readonly="1"/>
+                                    <field name="wfh_deduction" readonly="1" invisible="not work_from_home and not wfh_deduction"/>
+                                    <field name="total_other_deductions" readonly="1" invisible="not work_from_home and not wfh_deduction"/>
                                     <field name="total_deductions" readonly="1"/>
                                     <field name="net" readonly="1"/>
+                                </group>
+                            </group>
+                            <group string="Sick Leave (Dubai): days 1-15 full pay, 16-45 half pay" invisible="not sick_full_pay_days and not sick_half_pay_days and not sick_beyond_days">
+                                <group>
+                                    <field name="sick_full_pay_days" readonly="1" string="Full Pay Days"/>
+                                    <field name="sick_half_pay_days" readonly="1" string="Half Pay Days"/>
+                                </group>
+                                <group>
+                                    <field name="sick_beyond_days" readonly="1" string="Days beyond 45" invisible="not sick_beyond_days"/>
+                                    <field name="sick_deduction" readonly="1" string="Sick Leave Deduction"/>
                                 </group>
                             </group>
                             <group string="Calculated by the Payroll rules (before manual changes)">
@@ -205,21 +249,26 @@
                                     <field name="calc_lop_amount" readonly="1"/>
                                     <field name="calc_epf" readonly="1" string="Formula EPF" invisible="not pf_esi_applies"/>
                                     <field name="calc_esi" readonly="1" string="Formula ESI" invisible="not pf_esi_applies"/>
+                                    <field name="calc_pf_employer_eps" readonly="1" invisible="not pf_esi_applies"/>
+                                    <field name="calc_pf_employer_epf" readonly="1" invisible="not pf_esi_applies"/>
                                 </group>
                             </group>
-                            <group string="PF / ESI (Salary Administration formula)" invisible="not pf_esi_applies">
+                            <group string="PF / ESI (Salary Administration formula)" invisible="not pf_esi_applies or is_stipend">
                                 <group>
-                                    <field name="pf_wage"/>
-                                    <field name="pf_employer"/>
+                                    <field name="pf_wage" readonly="1"/>
+                                    <field name="pf_employer" readonly="1"/>
                                 </group>
                                 <group>
-                                    <field name="esi_wage"/>
-                                    <field name="esi_employer"/>
+                                    <field name="contract_esi_applicable" readonly="1"/>
+                                    <field name="esi_covered" readonly="1"/>
+                                    <field name="esi_status" readonly="1"/>
+                                    <field name="esi_wage" readonly="1"/>
+                                    <field name="esi_employer" readonly="1"/>
                                 </group>
                             </group>
                             <div class="text-muted" invisible="pf_esi_applies">PF and ESI apply to India employees only (Leave Location = India): not deducted for this employee.</div>
-                            <div class="text-muted" invisible="not pf_esi_applies">PF / ESI <strong>Formula</strong>: calculated, read-only. <strong>Manual</strong>: type Employee EPF / ESI (switching keeps the current amounts). Back to Calculated Values returns to the country default.</div>
-                            <field name="note" placeholder="Remarks..." readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
+                            <div class="text-muted" invisible="not pf_esi_applies or is_stipend">PF / ESI are calculated by the Payroll rules; Back to Calculated Values returns to the country default.</div>
+                            <field name="note" placeholder="Remarks..." readonly="1"/>
                             <separator string="Manual Changes (audit trail)"/>
                             <field name="change_log_ids" readonly="1">
                                 <list>
@@ -243,13 +292,13 @@
                                     <field name="email_error" readonly="1" invisible="not email_error"/>
                                 </group>
                                 <group string="Previous Payslip">
-                                    <field name="prev_payslip_ref" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
-                                    <field name="prev_month" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
-                                    <field name="prev_year" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
-                                    <field name="prev_basic" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
-                                    <field name="prev_gross" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
-                                    <field name="prev_net" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
-                                    <field name="prev_state" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
+                                    <field name="prev_payslip_ref" readonly="1"/>
+                                    <field name="prev_month" readonly="1"/>
+                                    <field name="prev_year" readonly="1"/>
+                                    <field name="prev_basic" readonly="1"/>
+                                    <field name="prev_gross" readonly="1"/>
+                                    <field name="prev_net" readonly="1"/>
+                                    <field name="prev_state" readonly="1"/>
                                 </group>
                             </group>
                             <separator string="Sending History"/>

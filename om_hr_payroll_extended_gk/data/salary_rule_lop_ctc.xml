@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- India, Loss of Pay Reduces the Monthly CTC (Payroll Country): in a month with Loss of Pay Days the
+         earnings are already split from the Monthly CTC after LOP (hr.payslip._india_lop_ctc), so the Loss of
+         Pay rule does not deduct it a second time. The same condition is in om_hr_payroll's own data file. -->
+    <record id="om_hr_payroll.hr_rule_lossofpay" model="hr.salary.rule">
+        <field name="condition_select">python</field>
+        <field name="condition_python">result = not india_pf.lop_in_ctc</field>
+    </record>
+</odoo>
