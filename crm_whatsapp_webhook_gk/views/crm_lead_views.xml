@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="crm_lead_view_form_whatsapp" model="ir.ui.view">
+        <field name="name">crm.lead.form.whatsapp</field>
+        <field name="model">crm.lead</field>
+        <field name="inherit_id" ref="crm.crm_lead_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <button name="action_whatsapp_open_assign_wizard" type="object" string="Assign To"
+                        class="btn-secondary" groups="crm_whatsapp_webhook_gk.group_crm_whatsapp_admin"
+                        invisible="lead_source_type != 'whatsapp' or user_id or not active"/>
+            </xpath>
+            <xpath expr="//notebook" position="inside">
+                <page string="WhatsApp" name="whatsapp" invisible="lead_source_type != 'whatsapp'">
+                    <group>
+                        <group>
+                            <field name="lead_source_type"/>
+                            <field name="whatsapp_number"/>
+                            <field name="whatsapp_message_date"/>
+                            <field name="whatsapp_message_type"/>
+                        </group>
+                        <group>
+                            <field name="whatsapp_business_number"/>
+                            <field name="whatsapp_phone_number_id"/>
+                            <field name="whatsapp_message_id"/>
+                        </group>
+                    </group>
+                </page>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="whatsapp_lead_view_list" model="ir.ui.view">
+        <field name="name">crm.lead.list.whatsapp</field>
+        <field name="model">crm.lead</field>
+        <field name="priority">99</field>
+        <field name="arch" type="xml">
+            <list string="WhatsApp Leads" create="false" default_order="whatsapp_message_date desc, id desc"
+                  decoration-bf="not user_id" decoration-muted="user_id">
+                <header>
+                    <button name="action_whatsapp_open_assign_wizard" type="object"
+                            string="Assign To" class="btn-primary"/>
+                </header>
+                <field name="whatsapp_message_date" string="Received On"/>
+                <field name="name" string="Lead"/>
+                <field name="contact_name" optional="show"/>
+                <field name="whatsapp_number"/>
+                <field name="whatsapp_message_type" string="Message Type" optional="show"/>
+                <field name="whatsapp_business_number" optional="hide"/>
+                <field name="user_id" string="Assigned To" widget="many2one_avatar_user" optional="show"/>
+                <field name="team_id" optional="hide"/>
+                <field name="activity_ids" widget="list_activity" optional="show"/>
+                <field name="type" widget="badge" string="Status" optional="show"
+                       decoration-info="type == 'lead'" decoration-success="type == 'opportunity'"/>
+                <field name="stage_id" optional="hide"/>
+                <button name="action_whatsapp_open_assign_wizard" type="object"
+                        string="Assign To" class="btn-link" invisible="user_id"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="whatsapp_lead_view_search" model="ir.ui.view">
+        <field name="name">crm.lead.search.whatsapp</field>
+        <field name="model">crm.lead</field>
+        <field name="priority">99</field>
+        <field name="arch" type="xml">
+            <search string="WhatsApp Leads">
+                <field name="name" string="Lead"
+                       filter_domain="['|', '|', ('name', 'ilike', self), ('contact_name', 'ilike', self), ('partner_name', 'ilike', self)]"/>
+                <field name="whatsapp_number"/>
+                <field name="description" string="Message"/>
+                <field name="whatsapp_business_number"/>
+                <field name="user_id"/>
+                <field name="team_id"/>
+                <filter name="filter_new" string="To Assign" domain="[('user_id', '=', False)]"/>
+                <filter name="filter_assigned" string="Assigned" domain="[('user_id', '!=', False)]"/>
+                <separator/>
+                <filter name="filter_mine" string="Assigned to Me" domain="[('user_id', '=', uid)]"/>
+                <separator/>
+                <filter name="filter_leads" string="Leads" domain="[('type', '=', 'lead')]"/>
+                <filter name="filter_opportunities" string="Opportunities" domain="[('type', '=', 'opportunity')]"/>
+                <separator/>
+                <filter name="filter_today" string="Today"
+                        domain="[('whatsapp_message_date', '&gt;=', datetime.datetime.combine(context_today(), datetime.time(0,0,0)).to_utc().strftime('%Y-%m-%d %H:%M:%S'))]"/>
+                <filter name="filter_not_text" string="Not a Text Message"
+                        domain="[('whatsapp_message_type', '!=', 'text')]"/>
+                <separator/>
+                <filter name="filter_archived" string="Archived" domain="[('active', '=', False)]"/>
+                <group expand="0" string="Group By">
+                    <filter name="group_number" string="WhatsApp Number" context="{'group_by': 'whatsapp_number'}"/>
+                    <filter name="group_business" string="Business Number" context="{'group_by': 'whatsapp_business_number'}"/>
+                    <filter name="group_type" string="Message Type" context="{'group_by': 'whatsapp_message_type'}"/>
+                    <filter name="group_user" string="Assigned To" context="{'group_by': 'user_id'}"/>
+                    <filter name="group_team" string="Sales Team" context="{'group_by': 'team_id'}"/>
+                    <filter name="group_stage" string="Stage" context="{'group_by': 'stage_id'}"/>
+                    <filter name="group_date" string="Received On" context="{'group_by': 'whatsapp_message_date:day'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="whatsapp_lead_action" model="ir.actions.act_window">
+        <field name="name">WhatsApp Leads</field>
+        <field name="res_model">crm.lead</field>
+        <field name="view_mode">list,kanban,form,activity</field>
+        <field name="domain">[('lead_source_type', '=', 'whatsapp')]</field>
+        <field name="search_view_id" ref="whatsapp_lead_view_search"/>
+        <field name="context">{'search_default_filter_new': 1, 'create': False}</field>
+        <field name="view_ids" eval="[(5, 0, 0),
+            (0, 0, {'sequence': 1, 'view_mode': 'list', 'view_id': ref('whatsapp_lead_view_list')}),
+            (0, 0, {'sequence': 2, 'view_mode': 'kanban', 'view_id': ref('crm.view_crm_lead_kanban')}),
+            (0, 0, {'sequence': 3, 'view_mode': 'form', 'view_id': ref('crm.crm_lead_view_form')})]"/>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">No WhatsApp leads yet</p>
+            <p>Messages sent to the company's WhatsApp Business number show up here
+               as they arrive. Use <b>Assign To</b> to hand one to a salesperson.</p>
+        </field>
+    </record>
+</odoo>

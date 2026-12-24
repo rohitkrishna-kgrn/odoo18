@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="whatsapp_config_view_form" model="ir.ui.view">
+        <field name="name">crm.whatsapp.config.form</field>
+        <field name="model">crm.whatsapp.config</field>
+        <field name="arch" type="xml">
+            <form string="WhatsApp Webhook Configuration" create="false" delete="false" duplicate="false">
+                <header>
+                    <button name="action_regenerate_token" type="object" string="Regenerate Token"
+                            class="btn-secondary"
+                            confirm="Replace the current Access Token? Anything still using the old one is refused."/>
+                </header>
+                <sheet>
+                    <div class="oe_title"><h1><field name="name" readonly="1"/></h1></div>
+                    <div class="alert alert-warning" role="alert" invisible="app_secret">
+                        <b>App Secret is missing.</b> Meta can verify the webhook, but its
+                        messages are refused until the App Secret is entered below.
+                    </div>
+                    <group>
+                        <group string="Webhook">
+                            <field name="is_active" widget="boolean_toggle"/>
+                            <field name="webhook_url" widget="CopyClipboardChar"/>
+                            <field name="access_token" widget="CopyClipboardChar"/>
+                            <field name="app_secret" password="True"/>
+                        </group>
+                        <group string="Leads">
+                            <field name="company_id" groups="base.group_multi_company"
+                                   options="{'no_create': True}"/>
+                            <field name="lead_count"/>
+                            <field name="last_message_date"/>
+                        </group>
+                    </group>
+                    <div class="alert alert-info" role="alert">
+                        <b>Set up in Meta for Developers</b>
+                        <ol class="mb-0">
+                            <li>Open your app, then <i>App settings &gt; Basic</i>. Copy the
+                                <b>App secret</b> into the field above and save.</li>
+                            <li>Go to <i>WhatsApp &gt; Configuration</i>. Paste the Webhook URL as
+                                the <b>Callback URL</b> and the Access Token as the
+                                <b>Verify token</b>, then press <i>Verify and save</i>.</li>
+                            <li>Under <i>Webhook fields</i>, subscribe to <b>messages</b>.</li>
+                        </ol>
+                    </div>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="whatsapp_config_action" model="ir.actions.act_window">
+        <field name="name">WhatsApp Webhook Configuration</field>
+        <field name="res_model">crm.whatsapp.config</field>
+        <field name="view_mode">form</field>
+        <field name="res_id" ref="whatsapp_config_main"/>
+    </record>
+</odoo>

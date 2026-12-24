@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <record id="utm_source_whatsapp" model="utm.source">
+        <field name="name">WhatsApp</field>
+    </record>
+    <!-- One configuration per database; its token is generated at install. -->
+    <record id="whatsapp_config_main" model="crm.whatsapp.config">
+        <field name="name">WhatsApp Webhook</field>
+        <field name="company_id" ref="base.main_company"/>
+    </record>
+</odoo>

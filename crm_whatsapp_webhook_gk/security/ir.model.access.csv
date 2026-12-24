@@ -1,0 +1,4 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_crm_whatsapp_config_manager,crm.whatsapp.config.manager,model_crm_whatsapp_config,sales_team.group_sale_manager,1,1,0,0
+access_crm_whatsapp_config_admin,crm.whatsapp.config.admin,model_crm_whatsapp_config,group_crm_whatsapp_admin,1,1,0,0
+access_crm_whatsapp_assign_wizard,crm.mail.lead.assign.wizard.whatsapp,crm_mail_lead_rk.model_crm_mail_lead_assign_wizard,group_crm_whatsapp_admin,1,1,1,1

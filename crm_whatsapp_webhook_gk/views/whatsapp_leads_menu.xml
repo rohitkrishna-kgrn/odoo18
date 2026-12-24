@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <menuitem id="whatsapp_leads_menu" name="WhatsApp Leads"
+              parent="crm.crm_menu_root" action="whatsapp_lead_action" sequence="7"/>
+    <menuitem id="whatsapp_config_menu" name="WhatsApp Webhook Configuration"
+              parent="crm.crm_menu_config" action="whatsapp_config_action" sequence="21"/>
+    <!-- Set here because <menuitem groups=""> only adds groups on upgrade and
+         would leave the former Mail Leads groups in place. -->
+    <record id="whatsapp_leads_menu" model="ir.ui.menu">
+        <field name="groups_id" eval="[(6, 0, [ref('group_crm_whatsapp_admin')])]"/>
+    </record>
+    <record id="whatsapp_config_menu" model="ir.ui.menu">
+        <field name="groups_id" eval="[(6, 0, [ref('sales_team.group_sale_manager'), ref('group_crm_whatsapp_admin')])]"/>
+    </record>
+</odoo>
