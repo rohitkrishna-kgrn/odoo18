@@ -38,6 +38,10 @@ class HrContract(models.Model):
     epf_amount = fields.Monetary(string="Employee Provident Fund", help="Monthly employee provident fund deduction (India only).")
     esi_amount = fields.Monetary(string="ESI", help="Monthly ESI deduction (India only).")
     pt_amount = fields.Monetary(string="PT", help="Monthly professional tax deduction (state-specific, India only).")
+    tds_amount = fields.Monetary(
+        string="TDS",
+        help="Monthly TDS (Tax Deducted at Source), India only. Deducted in the payroll and printed on the "
+             "payslip only when an amount is filled in; empty / 0 = no TDS line.")
     other_deduction = fields.Monetary(string="Other Deduction", help="Other monthly deduction.")
     type_id = fields.Many2one('hr.contract.type', string="Employee Category",
                               required=True, help="Employee category",

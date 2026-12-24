@@ -150,9 +150,13 @@ class HrLeaveBalanceWizard(models.TransientModel):
                     start, end = window or (start, end)
                     months = LeaveBalance._doj_cycle_months_elapsed(self.user_id, current_anchor)
                 _entitlement, taken, _remaining = self._leave_period_balance(lt, start, end)
-                accrued = lt.monthly_accrual_days * months
-                if lt.cap_at_entitlement:
-                    accrued = min(accrued, lt.annual_entitlement)
+                if LeaveBalance._uses_doj_cycle(self.user_id, lt):
+                    # 2 days, 3 in even cycle months, capped at 30 per cycle.
+                    accrued = LeaveBalance._doj_cycle_accrued(lt, months)
+                else:
+                    accrued = lt.monthly_accrual_days * months
+                    if lt.cap_at_entitlement:
+                        accrued = min(accrued, lt.annual_entitlement)
                 balance_value = accrued - taken
             elif lt.is_permission:
                 # No row yet: the monthly cron will reset it to this anyway.

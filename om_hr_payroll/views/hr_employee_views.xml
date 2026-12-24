@@ -41,9 +41,7 @@
                 <field name="bank_account_no" readonly="not country_for_leave" invisible="country_for_leave != 'india'" groups="hr.group_hr_user"/>
                 <newline/>
                 <field name="uan_pf_no" invisible="country_for_leave != 'india'" groups="hr.group_hr_user"/>
-                <field name="esi_no_editable" widget="boolean_toggle" invisible="country_for_leave != 'india'" groups="hr.group_hr_user"/>
-                <newline/>
-                <field name="esi_no" invisible="country_for_leave != 'india'" readonly="not esi_no_editable" groups="hr.group_hr_user"/>
+                <field name="esi_no" invisible="country_for_leave != 'india'" groups="hr.group_hr_user"/>
             </xpath>
         </field>
     </record>

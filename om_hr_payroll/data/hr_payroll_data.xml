@@ -72,43 +72,41 @@
 
         <!-- Loss of Pay days = absent days (never negative) + Late Login half-days
              (worked_days.LATE_DEDUCT, 0.5 day per late check-in past the grace period,
-             so 17 late logins = 8.5 LOP days) + 0.5 day for every Dubai Sick Leave Half Pay
-             day (days 16-45 of the year, worked_days.SICK_HALF_PAY_DAYS). Those sick days
-             stay inside Paid Leave; only the unpaid half is charged here. -->
+             so 17 late logins = 8.5 LOP days). Dubai sick days (Full Pay, Half Pay, beyond
+             day 45) all count as accounted days here; their unpaid part is charged by the
+             separate Sick Leave Deduction rule (SICK_HALF_PAY) instead, never twice. -->
         <record id="hr_rule_lossofpay" model="hr.salary.rule">
             <field name="name">Loss of Pay</field>
             <field name="sequence" eval="100"/>
             <field name="code">LOP</field>
             <field name="category_id" ref="om_hr_payroll.DED"/>
-            <field name="condition_select">none</field>
+            <!-- India, Loss of Pay Reduces the Monthly CTC (Country Payroll): the earnings are already split
+                 from the Monthly CTC after LOP, so no Loss of Pay deduction on top (india_pf.lop_in_ctc) -->
+            <field name="condition_select">python</field>
+            <field name="condition_python">result = not india_pf.lop_in_ctc</field>
             <field name="amount_select">code</field>
-            <field name="amount_python_compute">total_days = worked_days.WORK100.number_of_days if worked_days.WORK100 else 0.0; worked_days_count = worked_days.PRESENT.number_of_days if worked_days.PRESENT else 0.0; paid_leaves = worked_days.LEAVE.number_of_days if worked_days.LEAVE else 0.0; sick_full = worked_days.SICK_FULL_PAY_DAYS.number_of_days if worked_days.SICK_FULL_PAY_DAYS else 0.0; sick_half = worked_days.SICK_HALF_PAY_DAYS.number_of_days if worked_days.SICK_HALF_PAY_DAYS else 0.0; paid_leaves = paid_leaves + sick_full + sick_half; sundays = worked_days.SUNDAY.number_of_days if worked_days.SUNDAY else 0.0; public_holidays = worked_days.PH.number_of_days if worked_days.PH else 0.0; late_login_days = worked_days.LATE_DEDUCT.number_of_days if worked_days.LATE_DEDUCT else 0.0; sick_half_pay_lop = (worked_days.SICK_HALF_PAY_DAYS.number_of_days * 0.5) if (worked_days.SICK_HALF_PAY_DAYS and employee.country_for_leave == 'dubai') else 0.0; lop_days = max(total_days - (worked_days_count + paid_leaves + sundays + public_holidays), 0.0) + late_login_days + sick_half_pay_lop; result = -(contract.wage / total_days) * lop_days if total_days else 0.0</field>
+            <field name="amount_python_compute">total_days = worked_days.WORK100.number_of_days if worked_days.WORK100 else 0.0; worked_days_count = worked_days.PRESENT.number_of_days if worked_days.PRESENT else 0.0; paid_leaves = worked_days.LEAVE.number_of_days if worked_days.LEAVE else 0.0; sick_full = worked_days.SICK_FULL_PAY_DAYS.number_of_days if worked_days.SICK_FULL_PAY_DAYS else 0.0; sick_half = worked_days.SICK_HALF_PAY_DAYS.number_of_days if worked_days.SICK_HALF_PAY_DAYS else 0.0; sick_beyond = worked_days.SICK_BEYOND_DAYS.number_of_days if worked_days.SICK_BEYOND_DAYS else 0.0; paid_leaves = paid_leaves + sick_full + sick_half + sick_beyond; sundays = worked_days.SUNDAY.number_of_days if worked_days.SUNDAY else 0.0; public_holidays = worked_days.PH.number_of_days if worked_days.PH else 0.0; late_login_days = worked_days.LATE_DEDUCT.number_of_days if worked_days.LATE_DEDUCT else 0.0; lop_days = max(total_days - (worked_days_count + paid_leaves + sundays + public_holidays), 0.0) + late_login_days; result = -(contract.wage / total_days) * lop_days if total_days else 0.0</field>
         </record>
 
-        <!-- NOTE: no longer in the salary structure - the half-pay charge is now part of the
-             Loss of Pay rule above (kept here for reference only).
-             Dubai Sick Leave Half Pay Deduction (client requirement 2026-09-26):
-             worked_days.SICK_HALF_PAY_DAYS (see hr_payslip.get_worked_day_lines,
-             fed from leave_management_rk's get_dubai_sick_pay_split) holds the
-             number of this payslip period's Sick Leave days that fall in the
-             16th-45th day of the employee's cumulative approved Sick Leave for
-             the calendar year — the first 15 days/year are Full Pay and need no
-             deduction here, since approved paid leave is already fully paid via
-             the Paid Leave worked-days line. Only ever non-zero for Dubai
-             employees (the worked-days line itself is Dubai-only); the country
-             check here is defence in depth, not the only gate. -->
+        <!-- Dubai Sick Leave Deduction (client requirement 2026-11-30), in the BASE structure.
+             worked_days.SICK_HALF_PAY_DAYS / SICK_BEYOND_DAYS (hr_payslip.get_worked_day_lines,
+             fed by leave_management_rk get_dubai_sick_pay_split) hold this period's sick days
+             that fall in days 16-45 / past day 45 of the employee's approved Sick Leave for the
+             leave year, counted in date order across requests and months. Days 1-15 are paid in
+             full (no line). Deduction = daily salary (wage / days in period) x (half-pay days x
+             50% + beyond-45 days x the unpaid share set in Payroll Settings). Dubai only. -->
         <record id="hr_rule_sick_half_pay" model="hr.salary.rule">
-            <field name="name">Sick Leave Half Pay Deduction</field>
+            <field name="name">Sick Leave Deduction</field>
             <field name="sequence" eval="107"/>
             <field name="code">SICK_HALF_PAY</field>
             <field name="category_id" ref="om_hr_payroll.DED"/>
             <field name="condition_select">python</field>
-            <field name="condition_python">result = bool(worked_days.SICK_HALF_PAY_DAYS and worked_days.SICK_HALF_PAY_DAYS.number_of_days and employee.country_for_leave == 'dubai')</field>
+            <field name="condition_python">result = bool(employee.country_for_leave == 'dubai' and ((worked_days.SICK_HALF_PAY_DAYS and worked_days.SICK_HALF_PAY_DAYS.number_of_days) or (worked_days.SICK_BEYOND_DAYS and worked_days.SICK_BEYOND_DAYS.number_of_days)))</field>
             <field name="amount_select">code</field>
-            <field name="amount_python_compute">half_pay_days = worked_days.SICK_HALF_PAY_DAYS.number_of_days if worked_days.SICK_HALF_PAY_DAYS else 0.0; total_days = worked_days.WORK100.number_of_days if worked_days.WORK100 else 0.0; result = -(contract.wage / total_days) * half_pay_days * 0.5 if (total_days and half_pay_days and employee.country_for_leave == 'dubai') else 0.0</field>
+            <field name="amount_python_compute">half_pay_days = worked_days.SICK_HALF_PAY_DAYS.number_of_days if worked_days.SICK_HALF_PAY_DAYS else 0.0; beyond_days = worked_days.SICK_BEYOND_DAYS.number_of_days if worked_days.SICK_BEYOND_DAYS else 0.0; total_days = worked_days.WORK100.number_of_days if worked_days.WORK100 else 0.0; unpaid_days = half_pay_days * 0.5 + beyond_days * dubai_sick.beyond_unpaid_share; result = -(contract.wage / total_days) * unpaid_days if (total_days and employee.country_for_leave == 'dubai') else 0.0</field>
         </record>
 
-        <!-- Late-login half-day deductions (5th late check-in of a 26th->25th period
+        <!-- Late-login half-day deductions (6th late check-in of a 26th->25th period
              onwards, see leave_management_rk's GRACE_DAYS_PER_PERIOD) are folded
              straight into the Loss of Pay rule above via worked_days.LATE_DEDUCT, so
              they show as one Loss of Pay figure on the payslip rather than a second
@@ -161,6 +159,18 @@
             <field name="condition_python">result = employee.country_for_leave == 'india' and bool(contract.pt_amount)</field>
             <field name="amount_select">code</field>
             <field name="amount_python_compute">result = -contract.pt_amount</field>
+        </record>
+
+<!-- TDS (Tax Deducted at Source): India employees only, and only when the contract has an amount -->
+        <record id="hr_rule_tds" model="hr.salary.rule">
+            <field name="name">TDS</field>
+            <field name="sequence" eval="104"/>
+            <field name="code">TDS</field>
+            <field name="category_id" ref="om_hr_payroll.DED"/>
+            <field name="condition_select">python</field>
+            <field name="condition_python">result = employee.country_for_leave == 'india' and bool(contract.tds_amount)</field>
+            <field name="amount_select">code</field>
+            <field name="amount_python_compute">result = -contract.tds_amount</field>
         </record>
 
 <!--        <record id="hr_rule_unpaid" model="hr.salary.rule">-->
@@ -258,9 +268,11 @@
                 ref('hr_rule_deduction'),
                 ref('hr_rule_adhoc_deduction'),
                 ref('hr_rule_lossofpay'),
+                ref('hr_rule_sick_half_pay'),
                 ref('hr_rule_epf'),
                 ref('hr_rule_esi'),
                 ref('hr_rule_pt'),
+                ref('hr_rule_tds'),
                 ref('hr_rule_net'),
             ])]" name="rule_ids"/>
             <field name="company_id" ref="base.main_company"/>

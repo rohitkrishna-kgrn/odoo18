@@ -1,7 +1,7 @@
 from datetime import timedelta
 
-from odoo import models, fields, api
-from odoo.exceptions import UserError
+from odoo import _, api, fields, models
+from odoo.exceptions import UserError, ValidationError
 
 from .leave_period import (
     leave_month_anchor,
@@ -13,12 +13,17 @@ from .leave_period import (
 ACTIVE_REQUEST_STATES = ('waiting_manager', 'manager_approved', 'approved')
 COUNTRY_LABELS = {'india': 'India', 'dubai': 'Dubai (UAE)'}
 
-# UAE sick leave (client requirement 2026-10-06): Dubai employees pick the
-# pay tier themselves through two leave types, 'Sick Leave - Full Pay' (15
-# days a year) and 'Sick Leave - Half Pay' (30 days a year), told apart by
-# leave.type.sick_pay_tier. Payroll pays the first in full and charges half a
-# day of Loss of Pay (its "Sick Leave Half Pay Deduction" rule) for each day
-# of the second.
+# UAE sick leave pay (client requirement 2026-11-30): within a leave year
+# (the January leave month opening on 26 Dec to the December one closing on
+# 25 Dec - the year the Dubai sick pools reset on), an employee's approved
+# Sick Leave days are counted in date order across every request: days 1-15
+# are paid in full, days 16-45 at half pay, days beyond 45 follow the policy
+# set in Payroll > Settings. The limits are the Annual Entitlement of the
+# 'Sick Leave - Full Pay' (15) and 'Sick Leave - Half Pay' (30) types. Which
+# of the two types the employee picked only decides which balance is drawn;
+# it no longer decides the pay. Requests a Dubai employee filed on the plain
+# 'Sick Leave' type before the two types existed count too.
+SICK_TIERS = ('full', 'half', 'beyond')
 
 
 class LeaveRequest(models.Model):
@@ -33,6 +38,9 @@ class LeaveRequest(models.Model):
         help="India/Dubai category of the employee this request belongs to — "
              "drives which leave types are selectable.")
     leave_type_id = fields.Many2one('leave.type', string='Leave Type', required=True)
+    probation_blocked_type_ids = fields.Many2many(
+        'leave.type', string='Not Available During Probation', compute='_compute_probation_blocked_type_ids',
+        help="Leave types this employee cannot request while In Probation (Casual Leave and Sick Leave).")
     is_half_day = fields.Boolean(string='Half Day')
     start_date = fields.Date(string='Start Date / Date', required=True)
     end_date = fields.Date(string='End Date')
@@ -50,10 +58,16 @@ class LeaveRequest(models.Model):
         help="Dubai employee on one of the Full Pay / Half Pay Sick Leave types.")
     sick_full_pay_days = fields.Float(
         string='Full Pay Days', compute='_compute_sick_pay_split', store=False,
-        help="Days of this request that are paid in full (Sick Leave - Full Pay).")
+        help="Days of this request that fall in days 1-15 of the employee's approved Sick "
+             "Leave for the leave year: paid in full.")
     sick_half_pay_days = fields.Float(
         string='Half Pay Days', compute='_compute_sick_pay_split', store=False,
-        help="Days of this request that are paid at half (Sick Leave - Half Pay).")
+        help="Days of this request that fall in days 16-45 of the employee's approved Sick "
+             "Leave for the leave year: paid at half.")
+    sick_beyond_days = fields.Float(
+        string='Days Beyond Day 45', compute='_compute_sick_pay_split', store=False,
+        help="Days of this request past day 45 of the leave year: paid as set in "
+             "Payroll > Settings (Dubai Sick Leave beyond day 45).")
     manager_remarks = fields.Text(string='Manager Remarks')
     state = fields.Selection([
         ('draft', 'Draft'),
@@ -65,6 +79,14 @@ class LeaveRequest(models.Model):
     ], default='draft', string='Status', tracking=True)
     paid = fields.Boolean(string='Paid Leave')
     balance_deducted = fields.Boolean(string='Balance Deducted', default=False)
+    lop_excess_days = fields.Float(
+        string='Days Beyond Balance (LOP)', readonly=True, copy=False, tracking=True,
+        help="Days of this request beyond the leave balance at approval: Loss of Pay in payroll "
+             "(the last days of the request). Only when the country's weekly-off policy has "
+             "'Leave Beyond Balance Becomes LOP' ticked.")
+    excess_preview_days = fields.Float(
+        string='Days Beyond Balance', compute='_compute_excess_preview', store=False,
+        help="Days of this request the balance does not cover: they will be Loss of Pay.")
     available_balance = fields.Float(
         string="Available Balance (Days / Hrs)",
         compute='_compute_available_balance',
@@ -82,6 +104,27 @@ class LeaveRequest(models.Model):
         help="The 26th-to-25th leave month(s) this request's dates fall in. "
              "Shows both when the request straddles the 26th."
     )
+
+    @api.depends('user_id')
+    def _compute_probation_blocked_type_ids(self):
+        restricted = self.env['leave.type'].sudo().search([('probation_restricted', '=', True)])
+        for rec in self:
+            rec.probation_blocked_type_ids = restricted if rec.user_id and rec.user_id._leave_in_probation() \
+                else self.env['leave.type']
+
+    def _check_probation_leave_type(self):
+        """An employee In Probation cannot have a Casual / Sick Leave request (any way it is made: the form,
+        an import, the API); requests made before the status was set are left as they are."""
+        for rec in self:
+            lt = rec.leave_type_id
+            if lt and lt.sudo().probation_restricted and rec.user_id and rec.user_id._leave_in_probation():
+                raise ValidationError(_(
+                    "%(user)s is In Probation: %(type)s cannot be requested until the probation is completed.",
+                    user=rec.user_id.name, type=lt.name))
+
+    @api.constrains('leave_type_id', 'user_id')
+    def _constrain_probation_leave_type(self):
+        self._check_probation_leave_type()
 
     @api.depends('employee_country', 'leave_type_id', 'days_requested')
     def _compute_is_dubai_sick_leave(self):
@@ -144,7 +187,12 @@ class LeaveRequest(models.Model):
             if Balance._uses_doj_cycle(self.user_id, lt):
                 if anchor == Balance._doj_cycle_start(self.user_id, anchor):
                     balance = lt.initial_balance  # DOJ anniversary reset
-            elif anchor.month == 1 and lt.reset_at_year_end:
+                # 2 days, 3 in even cycle months, never past 30 per cycle -
+                # the same credit the monthly cron will add.
+                balance += Balance._doj_cycle_month_credit(
+                    lt, Balance._doj_cycle_months_elapsed(self.user_id, anchor))
+                continue
+            if anchor.month == 1 and lt.reset_at_year_end:
                 balance = lt.initial_balance
             balance += lt.monthly_accrual_days
             if lt.cap_at_entitlement and lt.annual_entitlement:
@@ -197,6 +245,148 @@ class LeaveRequest(models.Model):
             else:
                 requested = rec.hours_requested if rec.leave_type_id.is_permission else rec.days_requested
                 rec.available_balance = rec._projected_raw_balance(raw_balance) - requested
+
+    def _excess_to_lop_allowed(self):
+        """Leave beyond the balance may become Loss of Pay for this request: the country's
+        policy allows it, and the type is not Permission, Loss of Pay or Dubai Sick Leave
+        (sick days beyond the balance are paid by the sick-leave tiers instead)."""
+        self.ensure_one()
+        lt = self.leave_type_id
+        if not lt or lt.is_permission:
+            return False
+        if lt == self.env.ref('leave_management_rk.leave_type_lop', raise_if_not_found=False):
+            return False
+        if self.employee_country == 'dubai' and lt in self._dubai_sick_leave_types():
+            return False
+        policy = self.env['leave.weekoff.policy']._for_country(self.employee_country)
+        return bool(policy and policy.excess_leave_to_lop)
+
+    @api.depends('available_balance', 'state', 'lop_excess_days')
+    def _compute_excess_preview(self):
+        for rec in self:
+            if rec.lop_excess_days:
+                rec.excess_preview_days = rec.lop_excess_days
+            elif rec.state in ('draft', 'waiting_manager', 'manager_approved') and rec.leave_type_id \
+                    and not rec.balance_deducted and rec._excess_to_lop_allowed():
+                rec.excess_preview_days = max(-rec.available_balance, 0.0)
+            else:
+                rec.excess_preview_days = 0.0
+
+    @api.model
+    def _day_map(self, user, date_from, date_to):
+        """{date: {'paid', 'unpaid', 'name'}} of ``user``'s approved leave (Permission
+        excluded) between two dates, at most one day a day. Unpaid = the Loss of Pay type,
+        or the last days of a request that went beyond the balance (lop_excess_days)."""
+        date_from, date_to = fields.Date.to_date(date_from), fields.Date.to_date(date_to)
+        lop_type = self.env.ref('leave_management_rk.leave_type_lop', raise_if_not_found=False)
+        requests = self.sudo().search([
+            ('user_id', '=', user.id),
+            ('state', '=', 'approved'),
+            ('leave_type_id.is_permission', '=', False),
+            ('start_date', '<=', date_to),
+            '|', ('end_date', '>=', date_from),
+            '&', ('end_date', '=', False), ('start_date', '>=', date_from),
+        ], order='start_date')
+        result = {}
+        for req in requests:
+            for day, paid, unpaid in req._paid_unpaid_units(lop_type):
+                if not (date_from <= day <= date_to):
+                    continue
+                cur = result.setdefault(day, {'paid': 0.0, 'unpaid': 0.0, 'name': req.leave_type_id.name})
+                room = max(1.0 - cur['paid'] - cur['unpaid'], 0.0)
+                unpaid = min(unpaid, room)
+                paid = min(paid, room - unpaid)
+                cur['unpaid'] += unpaid
+                cur['paid'] += paid
+        # rejected leave the employee did not attend: Loss of Pay (policy switch)
+        taken = {d: v['paid'] + v['unpaid'] for d, v in result.items()}
+        for _req, day, days in self._refused_absent_units(user, date_from, date_to, taken=taken):
+            cur = result.setdefault(day, {'paid': 0.0, 'unpaid': 0.0, 'name': 'Rejected leave - not attended'})
+            cur['unpaid'] += days
+        return result
+
+    @api.model
+    def _refused_absent_units(self, user, date_from, date_to, taken=None, untracked=None):
+        """[(request, date, days)] of ``user``'s REJECTED leave (Permission excluded) between two
+        dates that the employee did not attend: Loss of Pay when the country's weekly-off policy
+        has 'Refused Leave Not Attended Becomes LOP'. Weekly offs and public holidays are never
+        counted, nor days with a check-in, nor what approved leave already covers (``taken`` =
+        {date: days}, at most 1 a day). Only leave months in which the employee has any check-in
+        count: with no attendance recorded at all that month nobody can tell whether they came in,
+        so those days are appended to ``untracked`` [(request, date, days)] instead."""
+        result = []
+        if not user:
+            return result
+        Policy = self.env['leave.weekoff.policy'].sudo()
+        policy = Policy._for_country(user.country)
+        if not policy or not policy.refused_leave_lop:
+            return result
+        date_from, date_to = fields.Date.to_date(date_from), fields.Date.to_date(date_to)
+        refused = self.sudo().search([
+            ('user_id', '=', user.id),
+            ('state', '=', 'rejected'),
+            ('leave_type_id.is_permission', '=', False),
+            ('start_date', '<=', date_to),
+            '|', ('end_date', '>=', date_from),
+            '&', ('end_date', '=', False), ('start_date', '>=', date_from),
+        ], order='start_date, id')
+        if not refused:
+            return result
+        from .weekly_off import WEEKLY_OFF_DAYS
+        off = set(WEEKLY_OFF_DAYS.get(policy.weekly_off, (6,)))
+        holidays = set(policy._holiday_dates(date_from, date_to))
+        employee = self.env['hr.employee'].sudo().with_context(active_test=False).search(
+            [('user_id', '=', user.id)], limit=1)
+        # attendance of the whole leave months touched, to know which months were recorded
+        month_start = leave_month_bounds(leave_month_anchor(date_from))[0]
+        month_end = leave_month_bounds(leave_month_anchor(date_to))[1]
+        attended = policy._attended_dates(employee, month_start, month_end)
+        recorded = {leave_month_anchor(d) for d in attended}
+        taken = dict(taken or {})
+        for req in refused:
+            amount = 0.5 if req.is_half_day else 1.0
+            end = req.start_date if req.is_half_day else (req.end_date or req.start_date)
+            d = max(req.start_date, date_from)
+            while d <= min(end, date_to):
+                day = d
+                d += timedelta(days=1)
+                if day.weekday() in off or day in holidays or day in attended:
+                    continue
+                days = min(amount, max(1.0 - taken.get(day, 0.0), 0.0))
+                if days <= 0:
+                    continue
+                if leave_month_anchor(day) not in recorded:
+                    if untracked is not None:
+                        untracked.append((req, day, days))
+                    continue
+                taken[day] = taken.get(day, 0.0) + days
+                result.append((req, day, days))
+        return result
+
+    def _paid_unpaid_units(self, lop_type=None):
+        """[(date, paid, unpaid)] of this request, calendar days (the way the balance is
+        charged). The last lop_excess_days of the request are unpaid."""
+        self.ensure_one()
+        if lop_type is None:
+            lop_type = self.env.ref('leave_management_rk.leave_type_lop', raise_if_not_found=False)
+        if not self.start_date:
+            return []
+        amount = 0.5 if self.is_half_day else 1.0
+        end = self.start_date if self.is_half_day else (self.end_date or self.start_date)
+        days = []
+        d = self.start_date
+        while d <= end:
+            days.append(d)
+            d += timedelta(days=1)
+        if lop_type and self.leave_type_id == lop_type:
+            return [(d, 0.0, amount) for d in days]
+        excess = max(self.lop_excess_days or 0.0, 0.0)
+        units = []
+        for d in reversed(days):
+            unpaid = min(amount, excess)
+            excess -= unpaid
+            units.append((d, amount - unpaid, unpaid))
+        return list(reversed(units))
 
     @api.depends('start_date', 'end_date')
     def _compute_leave_month_label(self):
@@ -264,6 +454,7 @@ class LeaveRequest(models.Model):
         return False
 
     def action_request(self):
+        self._check_probation_leave_type()
         for rec in self:
             if not rec.leave_type_id:
                 raise UserError("Please select a Leave Type.")
@@ -367,10 +558,16 @@ class LeaveRequest(models.Model):
                 if rec.is_half_day and not rec.leave_type_id.allows_half_day:
                     raise UserError(f"Half day is not applicable for {rec.leave_type_id.name}.")
                 if rec.days_requested > available_balance:
-                    raise UserError(
-                        f"Insufficient leave balance for {rec.leave_type_id.name}. "
-                        f"Available: {available_balance}, Requested: {rec.days_requested}"
-                    )
+                    if not rec._excess_to_lop_allowed():
+                        raise UserError(
+                            f"Insufficient leave balance for {rec.leave_type_id.name}. "
+                            f"Available: {available_balance}, Requested: {rec.days_requested}"
+                        )
+                    excess = rec.days_requested - max(available_balance, 0.0)
+                    rec._message_log(body=(
+                        f"Leave balance for {rec.leave_type_id.name} covers "
+                        f"{max(available_balance, 0.0):g} of {rec.days_requested:g} days: "
+                        f"if approved, the last {excess:g} day(s) will be Loss of Pay."))
 
             if rec.is_dubai_sick_leave and not rec.dha_certificate:
                 raise UserError(
@@ -455,7 +652,8 @@ class LeaveRequest(models.Model):
             if rec.leave_type_id.is_permission:
                 balance_record.balance += rec.hours_requested
             else:
-                balance_record.balance += rec.days_requested
+                # only what was actually taken from the balance: the days beyond it were LOP
+                balance_record.balance += rec.days_requested - (rec.lop_excess_days or 0.0)
 
     def action_open_cancel_wizard(self):
         self.ensure_one()
@@ -488,7 +686,7 @@ class LeaveRequest(models.Model):
                 raise UserError("Only approved leave requests can be cancelled.")
             if rec.balance_deducted:
                 self._restore_balance(rec)
-            rec.write({'balance_deducted': False, 'state': 'cancelled'})
+            rec.write({'balance_deducted': False, 'state': 'cancelled', 'lop_excess_days': 0.0})
 
     def _send_mail_to_manager(self, manager_user):
         if not manager_user.email:
@@ -568,48 +766,117 @@ class LeaveRequest(models.Model):
             day += timedelta(days=1)
         return units
 
+    @api.model
+    def _dubai_sick_leave_types(self):
+        """Leave types whose approved days count as Dubai Sick Leave: the Full Pay /
+        Half Pay types, plus the plain Sick Leave type Dubai staff used before them."""
+        types = self.env['leave.type'].sudo().with_context(active_test=False).search(
+            [('sick_pay_tier', '!=', False)])
+        legacy = self.env.ref('leave_management_rk.leave_type_sick', raise_if_not_found=False)
+        return (types | legacy.sudo()) if legacy else types
+
+    @api.model
+    def _dubai_sick_limits(self):
+        """(last full-pay day, last half-pay day) of a leave year: the Annual Entitlement
+        of the Full Pay type (15) and that plus the Half Pay type's (15 + 30 = 45)."""
+        types = self.env['leave.type'].sudo().search([('sick_pay_tier', '!=', False)])
+        full = sum(types.filtered(lambda t: t.sick_pay_tier == 'full').mapped('annual_entitlement')) or 15.0
+        half = sum(types.filtered(lambda t: t.sick_pay_tier == 'half').mapped('annual_entitlement')) or 30.0
+        return full, full + half
+
+    @api.model
+    def _sick_leave_year(self, day):
+        """Leave year a date belongs to: the year of its leave month (26 Dec 2026
+        opens the January 2027 leave month, so it is in leave year 2027)."""
+        return leave_month_anchor(day).year
+
+    @api.model
+    def _sick_leave_year_start(self, day):
+        """First day of the leave year ``day`` is in (26 Dec of the year before)."""
+        return leave_month_bounds(leave_month_anchor(day).replace(month=1))[0]
+
+    @api.model
+    def _dubai_sick_day_tiers(self, user, date_from, date_to, extra=None):
+        """Every Dubai Sick Leave day of ``user`` between date_from and date_to, as
+        [(request, date, tier, days)], tier in SICK_TIERS.
+
+        All of the user's approved sick requests from the start of the leave year are
+        laid out in date order and counted cumulatively (a half day counts 0.5, a day
+        that crosses day 15 or 45 is split between the two tiers); the count restarts
+        at each leave year. ``extra`` (a request not yet approved) is counted as if it
+        were, so its form shows the split it will be paid at. Pending, rejected and
+        cancelled requests never count."""
+        if not user or not date_from or not date_to:
+            return []
+        date_from, date_to = fields.Date.to_date(date_from), fields.Date.to_date(date_to)
+        year_start = self._sick_leave_year_start(date_from)
+        requests = self.sudo().search([
+            ('user_id', '=', user.id),
+            ('leave_type_id', 'in', self._dubai_sick_leave_types().ids),
+            ('state', '=', 'approved'),
+            ('start_date', '<=', date_to),
+            '|', ('end_date', '>=', year_start),
+            '&', ('end_date', '=', False), ('start_date', '>=', year_start),
+        ])
+        units = [(day, req.id, req, weight)
+                 for req in requests for day, weight in req._sick_leave_units()
+                 if year_start <= day <= date_to]
+        for req in (extra or self.browse()):
+            if req.state == 'approved' and req in requests:
+                continue
+            units += [(day, 10 ** 12, req, weight) for day, weight in req._sick_leave_units()
+                      if year_start <= day <= date_to]
+        units.sort(key=lambda u: (u[0], u[1]))
+        full_limit, half_limit = self._dubai_sick_limits()
+        bounds = (('full', full_limit), ('half', half_limit), ('beyond', float('inf')))
+        result, year, counted = [], None, 0.0
+        for day, _key, req, weight in units:
+            if self._sick_leave_year(day) != year:
+                year, counted = self._sick_leave_year(day), 0.0
+            low, first, last = 0.0, counted, counted + weight
+            for tier, high in bounds:
+                part = max(0.0, min(last, high) - max(first, low))
+                if part and date_from <= day <= date_to:
+                    result.append((req, day, tier, part))
+                low = high
+            counted = last
+        return result
+
     @api.depends('user_id', 'employee_country', 'leave_type_id', 'start_date', 'end_date',
                  'is_half_day', 'state')
     def _compute_sick_pay_split(self):
-        """This request's Full / Half Pay days: all of them, in the tier the
-        employee chose through the leave type."""
+        """This request's Full Pay / Half Pay / beyond-45 days, from its place in the
+        employee's cumulative Sick Leave for the leave year."""
+        sick_types = self._dubai_sick_leave_types()
         for rec in self:
-            tier = rec.leave_type_id.sick_pay_tier
-            rec.is_dubai_sick_pool = bool(rec.employee_country == 'dubai' and tier)
-            days = sum(w for _d, w in rec._sick_leave_units()) if rec.is_dubai_sick_pool else 0.0
-            rec.sick_full_pay_days = days if tier == 'full' else 0.0
-            rec.sick_half_pay_days = days if tier == 'half' else 0.0
+            rec.is_dubai_sick_pool = bool(rec.employee_country == 'dubai'
+                                          and rec.leave_type_id in sick_types)
+            split = dict.fromkeys(SICK_TIERS, 0.0)
+            if rec.is_dubai_sick_pool and rec.start_date and rec.state not in ('rejected', 'cancelled'):
+                end = rec.end_date or rec.start_date
+                for req, _day, tier, days in self._dubai_sick_day_tiers(
+                        rec.user_id, rec.start_date, end, extra=rec):
+                    if req == rec:
+                        split[tier] += days
+            rec.sick_full_pay_days = split['full']
+            rec.sick_half_pay_days = split['half']
+            rec.sick_beyond_days = split['beyond']
 
     @api.model
     def get_dubai_sick_pay_split(self, user, period_start, period_end):
-        """Full Pay / Half Pay day counts, within [period_start, period_end],
-        for `user`'s approved Sick Leave - used by Payroll for the Dubai
-        payslip's Sick Leave Full Pay / Half Pay lines.
-
-        The tier is the one on the leave type the employee picked
-        (leave.type.sick_pay_tier). Requests filed before the two types
-        existed sit on the plain Sick Leave type and are not split.
-        Only meaningful for Dubai employees - callers confirm the country.
-        """
-        result = {'full_pay_days': 0.0, 'half_pay_days': 0.0}
-        if not user or not period_start or not period_end:
-            return result
-        requests = self.search([
-            ('user_id', '=', user.id),
-            ('leave_type_id.sick_pay_tier', '!=', False),
-            ('state', '=', 'approved'),
-            ('start_date', '<=', period_end),
-            ('end_date', '>=', period_start),
-        ])
-        for request in requests:
-            key = 'full_pay_days' if request.leave_type_id.sick_pay_tier == 'full' else 'half_pay_days'
-            for day, weight in request._sick_leave_units():
-                if period_start <= day <= period_end:
-                    result[key] += weight
+        """Full Pay / Half Pay / beyond-45 day counts within [period_start, period_end]
+        for ``user``'s approved Sick Leave, counted cumulatively over the leave year
+        (see _dubai_sick_day_tiers) - read by Payroll for the Dubai payslip's Sick Leave
+        lines. Only meaningful for Dubai employees - callers confirm the country."""
+        result = {'full_pay_days': 0.0, 'half_pay_days': 0.0, 'beyond_days': 0.0}
+        keys = {'full': 'full_pay_days', 'half': 'half_pay_days', 'beyond': 'beyond_days'}
+        for _req, _day, tier, days in self._dubai_sick_day_tiers(user, period_start, period_end):
+            result[keys[tier]] += days
         return result
 
     def write(self, vals):
-        protected = {k for k in vals if k not in ('state', 'balance_deducted', 'paid', 'manager_remarks', 'applied_date')}
+        protected = {k for k in vals if k not in ('state', 'balance_deducted', 'paid', 'manager_remarks', 'applied_date',
+                                                  'lop_excess_days')}
         if protected:
             for rec in self:
                 if rec.state in ('approved', 'rejected', 'cancelled'):

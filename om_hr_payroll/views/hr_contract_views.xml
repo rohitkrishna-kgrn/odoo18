@@ -83,6 +83,11 @@
                         <field name="pt_amount" nolabel="1"/>
                         <span>/ month</span>
                     </div>
+                    <label for="tds_amount" invisible="country_for_leave != 'india'"/>
+                    <div class="o_row" invisible="country_for_leave != 'india'">
+                        <field name="tds_amount" nolabel="1"/>
+                        <span>/ month</span>
+                    </div>
                     <label for="other_deduction"/>
                     <div class="o_row">
                         <field name="other_deduction" nolabel="1"/>

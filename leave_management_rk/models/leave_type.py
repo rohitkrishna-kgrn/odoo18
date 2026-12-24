@@ -18,6 +18,10 @@ class LeaveType(models.Model):
 
     name = fields.Char(string='Name', required=True)
     is_permission = fields.Boolean(string='Is Permission Leave', default=False)
+    probation_restricted = fields.Boolean(
+        string='Not During Probation', default=False,
+        help="Employees whose Probation Status is In Probation cannot see or request this leave type "
+             "(Casual Leave and Sick Leave).")
     active = fields.Boolean(default=True)
 
     country_scope = fields.Selection([
@@ -29,9 +33,10 @@ class LeaveType(models.Model):
         ('full', 'Full Pay'),
         ('half', 'Half Pay'),
     ], string='Sick Pay Tier',
-        help="Set on Dubai's 'Sick Leave - Full Pay' / 'Sick Leave - Half Pay' types. "
-             "Payroll pays approved days of a Full Pay type in full and charges half "
-             "a day of Loss of Pay for every approved day of a Half Pay type.")
+        help="Set on Dubai's 'Sick Leave - Full Pay' / 'Sick Leave - Half Pay' types. Their "
+             "Annual Entitlements set the pay limits: approved sick days 1-15 of the leave "
+             "year are paid in full, days 16-45 at half, counted in date order across all "
+             "requests whichever of the two types was picked.")
 
     accrual_mode = fields.Selection([
         ('accrue', 'Cumulative Monthly Accrual'),
@@ -53,7 +58,11 @@ class LeaveType(models.Model):
     annual_entitlement = fields.Float(
         string='Annual Entitlement', default=0.0,
         help="Nominal annual entitlement in days (hours for a permission-type leave). "
-             "Informational for reporting, and used as the accrual cap when enabled.")
+             "Informational for reporting, and used as the accrual cap when enabled. "
+             "For a type accruing over the employee's joining-date cycle (Dubai "
+             "Annual Leave) it is the cycle's total: whatever it exceeds 12 x Monthly "
+             "Accrual by is credited in the 6 even months of the cycle (30 vs 24: "
+             "2, 3, 2, 3 ...), and a cycle never credits more than it.")
     reset_at_year_end = fields.Boolean(
         string='Forfeit Carry-Forward at Year End', default=False,
         help="Only meaningful when Monthly Behaviour is 'Cumulative Monthly Accrual'. "
@@ -380,6 +389,37 @@ class LeaveBalance(models.Model):
             return None
         return leave_month_bounds(start)[0], leave_month_bounds(anchor)[1]
 
+    @api.model
+    def _doj_cycle_even_month_extra(self, leave_type):
+        """Extra days credited in each even month (2, 4 ... 12) of a DOJ cycle:
+        what Annual Entitlement exceeds 12 x Monthly Accrual by, spread over
+        the 6 even months - Dubai Annual Leave: (30 - 12 x 2) / 6 = 1."""
+        if leave_type.annual_entitlement <= 0:
+            return 0.0
+        return max(leave_type.annual_entitlement - 12 * leave_type.monthly_accrual_days, 0.0) / 6
+
+    @api.model
+    def _doj_cycle_accrued(self, leave_type, months):
+        """Days credited by the first ``months`` leave months of a DOJ cycle:
+        Monthly Accrual every month plus the even-month extra (see
+        _doj_cycle_even_month_extra), capped at Annual Entitlement per cycle -
+        Dubai Annual Leave: 2, 3, 2, 3 ... = 30, and nothing past 30."""
+        months = max(int(months or 0), 0)
+        total = (leave_type.monthly_accrual_days * months
+                 + self._doj_cycle_even_month_extra(leave_type) * (months // 2))
+        if leave_type.annual_entitlement > 0:
+            total = min(total, leave_type.annual_entitlement)
+        return total
+
+    @api.model
+    def _doj_cycle_month_credit(self, leave_type, month_no):
+        """Days credited in the ``month_no``-th leave month of a DOJ cycle
+        (0 before the DOJ and once the cycle has reached its entitlement)."""
+        if not month_no or month_no < 1:
+            return 0.0
+        return (self._doj_cycle_accrued(leave_type, month_no)
+                - self._doj_cycle_accrued(leave_type, month_no - 1))
+
     def _get_last_balance(self, user, leave_type, before_date):
         """Balance carried into the period starting ``before_date``.
 
@@ -430,7 +470,7 @@ class LeaveBalance(models.Model):
             return last.balance
         return leave_type.annual_entitlement if dubai_pool else leave_type.initial_balance
 
-    def _next_period_balance(self, leave_type, last_balance, user):
+    def _next_period_balance(self, leave_type, last_balance, user, period_anchor=None):
         if leave_type.dubai_annual_pool and user.country == 'dubai':
             # Carries forward unchanged; only leave approvals move it, same as
             # 'carry' mode — this type's own accrual_mode describes India's
@@ -439,6 +479,11 @@ class LeaveBalance(models.Model):
         if leave_type.accrual_mode == 'reset':
             return leave_type.monthly_reset_value
         if leave_type.accrual_mode == 'accrue':
+            if period_anchor and self._uses_doj_cycle(user, leave_type):
+                # Dubai Annual Leave: 2 days, 3 in every even month of the
+                # employee's DOJ cycle, never past 30 in one cycle.
+                month_no = self._doj_cycle_months_elapsed(user, period_anchor)
+                return last_balance + self._doj_cycle_month_credit(leave_type, month_no)
             new_balance = last_balance + leave_type.monthly_accrual_days
             if leave_type.cap_at_entitlement and leave_type.annual_entitlement:
                 new_balance = min(new_balance, leave_type.annual_entitlement)
@@ -478,13 +523,23 @@ class LeaveBalance(models.Model):
             # reach every later month of the year, never reset month-wise.
             dubai_pool = (r.leave_type_id.dubai_annual_pool
                           and r.user_id.country == 'dubai')
-            if not (dubai_pool or self._is_manual_carry_type(r.user_id, r.leave_type_id)):
+            # Dubai Annual Leave (DOJ cycle): a deduction, refund or manual
+            # edit reaches the months already projected in the same cycle -
+            # never past the next DOJ anniversary, which starts from zero.
+            doj_cycle_start = (self._doj_cycle_start(r.user_id, r.date)
+                               if self._uses_doj_cycle(r.user_id, r.leave_type_id) else None)
+            if not (dubai_pool or doj_cycle_start
+                    or self._is_manual_carry_type(r.user_id, r.leave_type_id)):
                 continue
+            if doj_cycle_start:
+                upper = ('date', '<', shift_leave_month(doj_cycle_start, 12))
+            else:
+                upper = ('date', '<=', r.date.replace(month=12, day=31))
             later = self.with_context(no_balance_cascade=True).search([
                 ('user_id', '=', r.user_id.id),
                 ('leave_type_id', '=', r.leave_type_id.id),
                 ('date', '>', r.date),
-                ('date', '<=', r.date.replace(month=12, day=31)),
+                upper,
             ])
             for row in later:
                 row.balance = (row.balance or 0.0) + delta
@@ -533,7 +588,7 @@ class LeaveBalance(models.Model):
                     # (or missing) row and wipe approvals already deducted.
                     continue
                 last_balance = self._get_last_balance(user, leave_type, period_anchor)
-                new_balance = self._next_period_balance(leave_type, last_balance, user)
+                new_balance = self._next_period_balance(leave_type, last_balance, user, period_anchor)
                 self._update_balance(user, leave_type, period_anchor, new_balance)
 
     @api.model
@@ -676,10 +731,8 @@ class LeaveBalance(models.Model):
                         ('start_date', '>=', window[0]),
                         ('start_date', '<=', month_end),
                     ]).mapped(field))
-                    accrued = (leave_type.monthly_accrual_days
-                               * self._doj_cycle_months_elapsed(user, first_of_month))
-                    if leave_type.cap_at_entitlement and leave_type.annual_entitlement:
-                        accrued = min(accrued, leave_type.annual_entitlement)
+                    accrued = self._doj_cycle_accrued(
+                        leave_type, self._doj_cycle_months_elapsed(user, first_of_month))
                     seed = accrued - taken
                 elif dubai_pool:
                     seed = leave_type.annual_entitlement - taken

@@ -37,10 +37,15 @@
                     <field name="employee_country" invisible="1"/>
                     <group>
                         <field name="user_id" readonly="1"/>
+                        <field name="probation_blocked_type_ids" invisible="1"/>
                         <field name="leave_type_id" readonly="state != 'draft'"
-                               domain="[('country_scope', 'in', [False, employee_country])]"/>
+                               domain="[('country_scope', 'in', [False, employee_country]), ('id', 'not in', probation_blocked_type_ids)]"/>
                         <field name="available_balance" readonly="1"
                                string="Available Balance (Days / Hrs)"/>
+                        <field name="excess_preview_days" readonly="1"
+                               string="Days Beyond Balance (Loss of Pay)"
+                               invisible="not excess_preview_days"
+                               decoration-danger="excess_preview_days"/>
                         <field name="leave_month_label" readonly="1"
                                string="Leave Month"
                                invisible="not leave_month_label"/>
@@ -77,6 +82,11 @@
                                required="is_dubai_sick_leave and state == 'draft'"
                                readonly="state != 'draft'"/>
                         <field name="dha_certificate_filename" invisible="1"/>
+                    </group>
+                    <group string="Sick Leave Pay (Dubai)" invisible="not is_dubai_sick_pool">
+                        <field name="sick_full_pay_days" string="Full Pay Days (days 1-15)"/>
+                        <field name="sick_half_pay_days" string="Half Pay Days (days 16-45)"/>
+                        <field name="sick_beyond_days" invisible="not sick_beyond_days"/>
                     </group>
                     <div invisible="not is_dubai_sick_leave" class="mb-2">
                         <a href="/leave_management_rk/static/src/img/dha_template.png"

@@ -1,6 +1,6 @@
 {
     'name': 'Leave Management RK',
-    'version': '18.0.1.18',
+    'version': '18.0.1.24',
     'summary': 'Custom Leave Management Module',
     'author': 'Rohit',
     'depends': ['base', 'hr', 'hr_attendance', 'web', 'mail'],
@@ -9,6 +9,7 @@
         'security/ir.model.access.csv',
         'data/leave_types.xml',
         'data/icron.xml',
+        'data/weekoff_policy.xml',
         'views/leave_request_views.xml',
         'views/public_holiday_views.xml',
         'views/approve_wizard_views.xml',
@@ -22,6 +23,7 @@
         'views/team_approval_views.xml',
         'views/hr_attendance_inherit_views.xml',
         'views/menu.xml',
+        'views/weekoff_views.xml',
         'views/wizard.xml',
     ],
     'assets': {

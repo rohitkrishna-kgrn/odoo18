@@ -98,6 +98,33 @@ class HrPayslip(models.Model):
         'om_hr_payroll.india_epf_percent': 12.0,
     }
 
+    DUBAI_SICK_POLICY_PARAM = 'om_hr_payroll.dubai_sick_beyond_policy'
+    DUBAI_SICK_PERCENT_PARAM = 'om_hr_payroll.dubai_sick_beyond_percent'
+
+    @api.model
+    def _dubai_sick_settings(self):
+        """Dubai Sick Leave beyond day 45 (Payroll > Settings): 'unpaid', 'percent' (paid at
+        the set %) or not configured. beyond_unpaid_share = the part of a day's salary the
+        Sick Leave Deduction takes for each such day (None while not configured)."""
+        get = self.env['ir.config_parameter'].sudo().get_param
+        policy = get(self.DUBAI_SICK_POLICY_PARAM) or ''
+        try:
+            percent = float(get(self.DUBAI_SICK_PERCENT_PARAM) or 0.0)
+        except (TypeError, ValueError):
+            percent = 0.0
+        share = {'unpaid': 1.0, 'percent': max(0.0, 1.0 - percent / 100.0)}.get(policy)
+        return {'policy': policy, 'percent': percent, 'beyond_unpaid_share': share}
+
+    def _check_dubai_sick_policy(self, worked_days):
+        """Days beyond day 45 need a configured policy: never assume a pay rate for them."""
+        beyond = sum(w.number_of_days for w in worked_days if w.code == 'SICK_BEYOND_DAYS')
+        if beyond and self._dubai_sick_settings()['beyond_unpaid_share'] is None:
+            raise UserError(_(
+                "%(employee)s has %(days)s day(s) of Sick Leave beyond day 45 of the leave year. "
+                "Set how those days are paid in Payroll > Configuration > Settings "
+                "(Dubai Sick Leave beyond day 45) before computing this payslip.",
+                employee=self.employee_id.name, days=beyond))
+
     @api.model
     def _india_pf_settings(self):
         get = self.env['ir.config_parameter'].sudo().get_param
@@ -168,14 +195,18 @@ class HrPayslip(models.Model):
             total = by_code.get('WORK100', 0.0)
             accounted = by_code.get('PRESENT', 0.0) + by_code.get('LEAVE', 0.0) \
                 + by_code.get('SICK_FULL_PAY_DAYS', 0.0) + by_code.get('SICK_HALF_PAY_DAYS', 0.0) \
+                + by_code.get('SICK_BEYOND_DAYS', 0.0) \
                 + by_code.get('SUNDAY', 0.0) + by_code.get('PH', 0.0)
             # Late-login half-days are added on top of the absence days as Loss of Pay.
+            # Dubai sick days are not Loss of Pay: their unpaid part is the separate
+            # "Sick Leave Deduction" line (SICK_HALF_PAY rule).
             late_login_days = by_code.get('LATE_DEDUCT', 0.0)
-            # Dubai Sick Leave Half Pay days count as paid days, but half of each is Loss of Pay.
-            late_login_days += by_code.get('SICK_HALF_PAY_DAYS', 0.0) * 0.5
-            slip.work_days = total
             slip.lop_days = max(total - accounted, 0.0) + late_login_days
-            slip.paid_days = total - slip.lop_days
+            # Work Days: the working days of the period, i.e. the days in the period without weekly
+            # offs (paid or not) and public holidays; Paid Days = Work Days - Loss of Pay Days.
+            slip.work_days = max(total - by_code.get('SUNDAY', 0.0) - by_code.get('WEEKOFF_UNPAID', 0.0)
+                                 - by_code.get('PH', 0.0), 0.0)
+            slip.paid_days = max(slip.work_days - slip.lop_days, 0.0)
 
     def _compute_details_by_salary_rule_category(self):
         for payslip in self:
@@ -327,6 +358,7 @@ class HrPayslip(models.Model):
                 self.get_contract(payslip.employee_id, payslip.date_from, payslip.date_to)
             if not contract_ids:
                 raise ValidationError(_("No running contract found for the employee: %s or no contract in the given period" % payslip.employee_id.name))
+            payslip._check_dubai_sick_policy(payslip.worked_days_line_ids)
             lines = [(0, 0, line) for line in self._get_payslip_lines(contract_ids, payslip.id)]
             payslip.write({'line_ids': lines, 'number': number})
         return True
@@ -353,6 +385,15 @@ class HrPayslip(models.Model):
             user = employee.user_id
             if not user:
                 continue
+            # Weekly-off & sandwich rules (leave_management_rk leave.weekoff.policy): when the
+            # employee's country applies them, only eligible weekly offs are paid; an unpaid
+            # weekly off is left out of the paid days, so Loss of Pay picks it up. None = the
+            # rules are off: every Sunday is paid, as before.
+            weekoff = self.env['leave.weekoff.policy'].payroll_weekly_off(
+                user, employee, date_from_dt, date_to_dt,
+                window=(contract.date_start or None, contract.date_end or None))
+            weekly_off_dates = weekoff['weekly_off_dates'] if weekoff else sundays_set
+            paid_weekly_off_dates = weekoff['paid_dates'] if weekoff else sundays_set
 
             # 1. Approved leave (Leave module). Paid Leave = every approved leave type
             # except Loss of Pay and Permission, whatever the request's Paid tick says.
@@ -372,7 +413,7 @@ class HrPayslip(models.Model):
             # see leave.type.sick_pay_tier) are always Paid Leave for payroll, whatever the approver
             # ticked; the unpaid half of a Half Pay day is charged inside Loss of Pay (see the LOP
             # rule). So for Dubai those days come from the tier split instead of the Paid flag.
-            sick_types = self.env['leave.type'].search([('sick_pay_tier', '!=', False)])
+            sick_types = LeaveRequest._dubai_sick_leave_types()
             if sick_types and employee.country_for_leave == 'dubai':
                 paid_leaves = paid_leaves.filtered(lambda l: l.leave_type_id not in sick_types)
                 # Sick days appear as their own Full Pay / Half Pay lines, not in Paid Leave.
@@ -383,30 +424,38 @@ class HrPayslip(models.Model):
                     half_day_leave_dates.add(sick.start_date)
 
             def leave_days(leaves):
-                """{date: days} inside this period, at most 1 a day (half day 0.5)."""
-                per_day = {}
+                """({date: paid days}, {date: unpaid days}) inside this period, at most 1 a
+                day (half day 0.5). Unpaid = Loss of Pay leave, or the days of a request that
+                went beyond the balance (leave.request.lop_excess_days)."""
+                paid, unpaid = {}, {}
                 for leave in leaves:
-                    first = max(leave.start_date, date_from_dt)
-                    last = min(leave.end_date or leave.start_date, date_to_dt)
-                    amount = 0.5 if leave.is_half_day else 1.0
-                    d = first
-                    while d <= last:
-                        per_day[d] = min(per_day.get(d, 0.0) + amount, 1.0)
-                        d += timedelta(days=1)
-                return per_day
+                    for d, p, u in leave._paid_unpaid_units(lop_type):
+                        if d < date_from_dt or d > date_to_dt:
+                            continue
+                        if p:
+                            paid[d] = min(paid.get(d, 0.0) + p, 1.0)
+                        if u:
+                            unpaid[d] = min(unpaid.get(d, 0.0) + u, 1.0)
+                return paid, unpaid
 
-            paid_per_day = leave_days(paid_leaves)
-            lop_per_day = leave_days(lop_leaves)
+            paid_per_day, excess_per_day = leave_days(paid_leaves)
+            _none, lop_per_day = leave_days(lop_leaves)
+            for d, amount in excess_per_day.items():
+                lop_per_day[d] = min(lop_per_day.get(d, 0.0) + amount, 1.0)
             for leave in paid_leaves:
                 if leave.is_half_day and leave.start_date:
                     half_day_leave_dates.add(leave.start_date)
 
             # 2. Public Holidays
+            # only the employee's own country's holidays (and those of both countries)
             public_holidays = PublicHoliday.search([
                 ('date', '>=', date_from),
                 ('date', '<=', date_to),
-            ])
+            ] + PublicHoliday._country_domain(user.country))
             public_holiday_dates = {fields.Date.to_date(ph.date) for ph in public_holidays}
+            if weekoff:
+                # a holiday on a weekly off is that weekly off (paid or not), never a second day
+                public_holiday_dates -= weekly_off_dates
 
             if public_holiday_dates:
                 worked_days.append({
@@ -431,7 +480,7 @@ class HrPayslip(models.Model):
             # check-in that day; attendance only covers what the leave did not.
             leave_per_day = {}
             for d, amount in paid_per_day.items():
-                if d in sundays_set or d in public_holiday_dates:
+                if d in weekly_off_dates or d in public_holiday_dates:
                     continue
                 amount = max(min(amount, 1.0 - lop_per_day.get(d, 0.0)), 0.0)
                 if amount:
@@ -470,7 +519,7 @@ class HrPayslip(models.Model):
 
             # 3b. Late Login Deduction (0.5 day per late check-in beyond the
             # grace period, Asia/Dubai time). Shares hr.attendance's
-            # grace-day logic with the Attendance module so the first 4 late
+            # grace-day logic with the Attendance module so the first 5 late
             # check-ins of each 26th->25th period are excused there too.
             _DUBAI_TZ = timezone('Asia/Dubai')
             late_login_count = 0
@@ -495,17 +544,17 @@ class HrPayslip(models.Model):
                     'contract_id': contract.id,
                 })
 
-            # 3c. Dubai Sick Leave Half Pay days (client requirement 2026-09-26):
-            # of an employee's cumulative APPROVED Sick Leave for the calendar
-            # year, the first 15 days/year are Full Pay (no extra deduction —
-            # already fully paid via the Paid Leave worked-days above) and the
-            # next 30 are Half Pay. Only the day count is computed here; the
-            # "Sick Leave Half Pay Deduction" salary rule applies the wage rate.
-            # India employees are untouched — this block only runs for Dubai.
+            # 3c. Dubai Sick Leave (client requirement 2026-11-30): the employee's
+            # approved Sick Leave is counted in date order over the leave year
+            # (leave_management_rk get_dubai_sick_pay_split): days 1-15 Full Pay,
+            # 16-45 Half Pay, beyond 45 as set in Payroll Settings. Only the day
+            # counts are computed here; the "Sick Leave Deduction" salary rule
+            # (SICK_HALF_PAY) takes the unpaid part. India is untouched.
             if employee.country_for_leave == 'dubai':
                 sick_split = LeaveRequest.get_dubai_sick_pay_split(user, date_from_dt, date_to_dt)
                 full_pay_days = sick_split.get('full_pay_days', 0.0)
                 half_pay_days = sick_split.get('half_pay_days', 0.0)
+                beyond_days = sick_split.get('beyond_days', 0.0)
                 # Shown individually: Full Pay needs no deduction (already inside Paid
                 # Leave), so this line is informational; Half Pay feeds the LOP rule.
                 if full_pay_days:
@@ -526,16 +575,37 @@ class HrPayslip(models.Model):
                         'number_of_hours': half_pay_days * 8,
                         'contract_id': contract.id,
                     })
+                if beyond_days:
+                    worked_days.append({
+                        'name': 'Sick Leave beyond Day 45',
+                        'sequence': 38,
+                        'code': 'SICK_BEYOND_DAYS',
+                        'number_of_days': beyond_days,
+                        'number_of_hours': beyond_days * 8,
+                        'contract_id': contract.id,
+                    })
 
-            # 4. Sundays in Period
+            # 4. Weekly offs in Period: every Sunday, or with the weekly-off rules on, only the
+            # eligible (paid) ones. Unpaid weekly offs get their own line for information;
+            # they are not paid days, so the Loss of Pay rule counts them.
             worked_days.append({
-                'name': 'Sundays',
+                'name': 'Weekly Off (paid)' if weekoff else 'Sundays',
                 'sequence': 40,
                 'code': 'SUNDAY',
-                'number_of_days': len(sundays_set),
-                'number_of_hours': len(sundays_set) * 8,
+                'number_of_days': len(paid_weekly_off_dates),
+                'number_of_hours': len(paid_weekly_off_dates) * 8,
                 'contract_id': contract.id,
             })
+            if weekoff and weekoff['unpaid_dates']:
+                unpaid_wo = len(weekoff['unpaid_dates'])
+                worked_days.append({
+                    'name': 'Unpaid Weekly Off (LOP)',
+                    'sequence': 41,
+                    'code': 'WEEKOFF_UNPAID',
+                    'number_of_days': unpaid_wo,
+                    'number_of_hours': unpaid_wo * 8,
+                    'contract_id': contract.id,
+                })
 
             # 5. WORK100 - Total Days in period (full)
             worked_days.append({
@@ -680,6 +750,10 @@ class HrPayslip(models.Model):
             # India Basic Salary / EPF (see _india_pf_values), read by the rules as `india_pf`
             pf = payslip._india_pf_values(contract, employee, localdict, sorted_rules)
             localdict['india_pf'] = BrowsableObject(employee.id, pf, self.env)
+            # Dubai Sick Leave beyond day 45, read by the SICK_HALF_PAY rule as `dubai_sick`
+            sick = payslip._dubai_sick_settings()
+            localdict['dubai_sick'] = BrowsableObject(employee.id, {
+                'beyond_unpaid_share': sick['beyond_unpaid_share'] or 0.0}, self.env)
             if pf.get('applies'):
                 pf_vals = {'pf_india': True, 'pf_salary': pf['salary'], 'pf_lop_amount': pf['lop_amount'],
                            'pf_salary_after_lop': pf['salary_after_lop'],
@@ -1604,7 +1678,8 @@ class HrPayslipRun(models.Model):
             # still carry it as a separate line, so keep summing both here.
             ded_lines = payslip.line_ids.filtered(lambda l: l.category_id.code == 'DED')
             total_deductions = abs(sum(ded_lines.mapped('total')))
-            lop = abs(payslip.get_salary_line_total('LOP')) + abs(payslip.get_salary_line_total('LATE_LOGIN_DED'))
+            lop = abs(payslip.get_salary_line_total('LOP')) + abs(payslip.get_salary_line_total('LATE_LOGIN_DED')) \
+                + abs(payslip.get_salary_line_total('SICK_HALF_PAY'))
             allowances = sum(payslip.line_ids.filtered(lambda l: l.category_id.code == 'ALW').mapped('total'))
 
             values = [

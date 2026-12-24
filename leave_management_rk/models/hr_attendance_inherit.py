@@ -13,7 +13,7 @@ DUBAI_TZ = timezone('Asia/Dubai')
 # kicks in from the (GRACE_DAYS_PER_PERIOD + 1)'th late check-in onwards.
 # Shared by om_hr_payroll's late-login deduction so Attendance and Payroll
 # never disagree on which check-ins were excused.
-GRACE_DAYS_PER_PERIOD = 4
+GRACE_DAYS_PER_PERIOD = 5
 
 
 class HrAttendanceInherit(models.Model):

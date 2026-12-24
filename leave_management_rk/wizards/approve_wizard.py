@@ -117,13 +117,23 @@ class LeaveApprovalWizard(models.TransientModel):
             ], limit=1)
             if not balance_record:
                 raise UserError("Leave balance record not found.")
+            excess = 0.0
             if leave.days_requested > balance_record.balance:
-                raise UserError(
-                    f"Insufficient leave balance for {leave.leave_type_id.name}. "
-                    f"Available: {balance_record.balance}, Requested: {leave.days_requested}"
-                )
+                if not leave._excess_to_lop_allowed():
+                    raise UserError(
+                        f"Insufficient leave balance for {leave.leave_type_id.name}. "
+                        f"Available: {balance_record.balance}, Requested: {leave.days_requested}"
+                    )
+                # Leave beyond the balance becomes Loss of Pay (weekly-off policy): the
+                # balance gives what it has, never goes negative, the rest is LOP.
+                excess = leave.days_requested - max(balance_record.balance, 0.0)
             if not leave.balance_deducted:
-                balance_record.balance -= leave.days_requested
-                leave.balance_deducted = True
+                balance_record.balance -= leave.days_requested - excess
+                leave.write({'balance_deducted': True, 'lop_excess_days': excess})
+                if excess:
+                    leave._message_log(body=(
+                        f"Approved beyond the {leave.leave_type_id.name} balance: "
+                        f"{leave.days_requested - excess:g} day(s) charged to the balance, "
+                        f"the last {excess:g} day(s) are Loss of Pay."))
 
         leave.state = 'approved'

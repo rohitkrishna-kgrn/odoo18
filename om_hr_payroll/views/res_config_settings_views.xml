@@ -47,6 +47,28 @@
                             </div>
                         </div>
                     </div>
+                    <h2>Dubai Sick Leave</h2>
+                    <div class="row mt16 o_settings_container" id="om_hr_payroll_dubai_sick">
+                        <div class="col-lg-6 col-12 o_setting_box">
+                            <div class="o_setting_right_pane">
+                                <span class="o_form_label">Sick Leave beyond Day 45</span>
+                                <div class="text-muted">
+                                    Approved Sick Leave in a leave year: days 1-15 full pay, days 16-45 half pay.
+                                    Days past 45 are paid as set here; while empty, such a payslip is refused.
+                                </div>
+                                <div class="content-group mt8">
+                                    <div class="row">
+                                        <label for="dubai_sick_beyond_policy" string="Pay" class="col-lg-5 o_light_label"/>
+                                        <field name="dubai_sick_beyond_policy"/>
+                                    </div>
+                                    <div class="row" invisible="dubai_sick_beyond_policy != 'percent'">
+                                        <label for="dubai_sick_beyond_percent" string="Paid %" class="col-lg-5 o_light_label"/>
+                                        <field name="dubai_sick_beyond_percent"/>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
                     <h2>Accounting</h2>
                     <div class="row mt16 o_settings_container" id="om_hr_payroll_account">
                         <div class="col-lg-6 col-12 o_setting_box">

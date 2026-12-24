@@ -8,10 +8,39 @@
                     <group>
                         <field name="name"/>
                         <field name="date"/>
+                        <field name="country" placeholder="Both countries"/>
                         <field name="month"/>
                     </group>
                 </sheet>
             </form>
+        </field>
+    </record>
+
+    <record id="view_public_holiday_list" model="ir.ui.view">
+        <field name="name">public.holiday.list</field>
+        <field name="model">public.holiday</field>
+        <field name="arch" type="xml">
+            <list string="Public Holidays" editable="bottom">
+                <field name="date"/>
+                <field name="name"/>
+                <field name="country" placeholder="Both countries"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_public_holiday_search" model="ir.ui.view">
+        <field name="name">public.holiday.search</field>
+        <field name="model">public.holiday</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <filter name="india" string="India" domain="['|', ('country', '=', False), ('country', '=', 'india')]"/>
+                <filter name="dubai" string="Dubai" domain="['|', ('country', '=', False), ('country', '=', 'dubai')]"/>
+                <group expand="0" string="Group By">
+                    <filter name="group_country" string="Country" context="{'group_by': 'country'}"/>
+                    <filter name="group_year" string="Year" context="{'group_by': 'date:year'}"/>
+                </group>
+            </search>
         </field>
     </record>
 </odoo>

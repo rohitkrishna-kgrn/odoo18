@@ -1,0 +1,20 @@
+<odoo>
+    <!-- One weekly-off policy per country. Shipped with "Apply in Payroll" OFF: payroll keeps
+         paying every Sunday until HR ticks it (Leave > Configuration > Weekly Off Policy). -->
+    <data noupdate="1">
+        <record id="weekoff_policy_india" model="leave.weekoff.policy">
+            <field name="country">india</field>
+            <field name="weekly_off">sun</field>
+            <field name="worked_day_source">schedule</field>
+            <field name="apply_in_payroll" eval="False"/>
+            <field name="excess_leave_to_lop" eval="False"/>
+        </record>
+        <record id="weekoff_policy_dubai" model="leave.weekoff.policy">
+            <field name="country">dubai</field>
+            <field name="weekly_off">sun</field>
+            <field name="worked_day_source">schedule</field>
+            <field name="apply_in_payroll" eval="False"/>
+            <field name="excess_leave_to_lop" eval="False"/>
+        </record>
+    </data>
+</odoo>

@@ -67,10 +67,9 @@
                                         <t t-if="is_india">
                                             <div class="rkps_row"><div class="rkps_k">PAN Number</div><div class="rkps_v"><span t-field="o.employee_id.pan_no"/></div></div>
                                             <div class="rkps_row"><div class="rkps_k">UAN Number (PF)</div><div class="rkps_v"><span t-field="o.employee_id.uan_pf_no"/></div></div>
-                                            <!-- Only shown once HR has explicitly flagged the employee as ESI-enrolled
-                                                 ("Allow ESI" on the employee form), not unconditionally for every
-                                                 India employee. -->
-                                            <div class="rkps_row" t-if="o.employee_id.esi_no_editable"><div class="rkps_k">ESI Number</div><div class="rkps_v"><span t-field="o.employee_id.esi_no"/></div></div>
+                                            <!-- ESI Number: only on a payslip that deducts ESI (an ESI line with an
+                                                 amount), and only when the employee has an ESI Number. -->
+                                            <div class="rkps_row" t-if="o.employee_id.esi_no and any(l.code == 'ESI' and l.total for l in o.line_ids)"><div class="rkps_k">ESI Number</div><div class="rkps_v"><span t-field="o.employee_id.esi_no"/></div></div>
                                             <div class="rkps_row"><div class="rkps_k">Bank Account No.</div><div class="rkps_v"><span t-esc="o.employee_id.bank_account_no or o.employee_id.bank_iban_number"/></div></div>
                                         </t>
                                         <t t-else="">
@@ -155,7 +154,7 @@
                             </div>
 
                             <!-- Footer -->
-                            <div class="rkps_note">*** This is electronically generated pay slip hence does not require a signature ***</div>
+                            <div class="rkps_note">This is a computer-generated salary slip and does not require a physical signature.</div>
 
                         </div>
                     </div>

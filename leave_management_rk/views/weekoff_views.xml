@@ -1,0 +1,242 @@
+<odoo>
+    <!-- ============================================================ policy -->
+    <record id="view_leave_weekoff_policy_list" model="ir.ui.view">
+        <field name="name">leave.weekoff.policy.list</field>
+        <field name="model">leave.weekoff.policy</field>
+        <field name="arch" type="xml">
+            <list string="Weekly Off Policy" create="0" delete="0">
+                <field name="country"/>
+                <field name="apply_in_payroll" widget="boolean_toggle"/>
+                <field name="weekly_off"/>
+                <field name="worked_day_source"/>
+                <field name="sandwich_rule"/>
+                <field name="excess_leave_to_lop" widget="boolean_toggle"/>
+                <field name="refused_leave_lop" widget="boolean_toggle"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_leave_weekoff_policy_form" model="ir.ui.view">
+        <field name="name">leave.weekoff.policy.form</field>
+        <field name="model">leave.weekoff.policy</field>
+        <field name="arch" type="xml">
+            <form string="Weekly Off Policy" create="0" delete="0">
+                <sheet>
+                    <div class="oe_title">
+                        <h1><field name="country" readonly="1"/></h1>
+                    </div>
+                    <group>
+                        <group string="Payroll">
+                            <field name="apply_in_payroll" widget="boolean_toggle"/>
+                            <field name="excess_leave_to_lop" widget="boolean_toggle"/>
+                            <field name="refused_leave_lop" widget="boolean_toggle"/>
+                        </group>
+                        <group string="Weekly-off eligibility">
+                            <field name="weekly_off"/>
+                            <field name="worked_day_source"/>
+                            <field name="sandwich_rule"/>
+                        </group>
+                    </group>
+                    <div class="text-muted">
+                        A weekly off is paid, however many days were worked that week. It is unpaid (Loss of
+                        Pay) only when full-day leave of any type sits on the working day before and the working
+                        day after it (sandwich leave). A weekly off inside an approved leave request is charged
+                        to that request's balance and is never deducted again. Public holidays are never Loss of Pay.
+                        A rejected leave request whose working days have no check-in is Loss of Pay for those
+                        days (only in months with attendance recorded; otherwise payroll warns instead).
+                    </div>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_leave_weekoff_policy" model="ir.actions.act_window">
+        <field name="name">Weekly Off Policy</field>
+        <field name="res_model">leave.weekoff.policy</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <!-- ============================================================ report -->
+    <record id="view_leave_weekoff_report_list" model="ir.ui.view">
+        <field name="name">leave.weekoff.report.list</field>
+        <field name="model">leave.weekoff.report</field>
+        <field name="arch" type="xml">
+            <list string="Leave &amp; Weekly Off Report" create="0" edit="0">
+                <field name="period_label"/>
+                <field name="employee_name"/>
+                <field name="employee_code" optional="hide"/>
+                <field name="department_name" optional="show"/>
+                <field name="country"/>
+                <field name="working_days" sum="Total" optional="hide"/>
+                <field name="worked_days" sum="Total"/>
+                <field name="paid_leave" sum="Total"/>
+                <field name="unpaid_leave" sum="Total"/>
+                <field name="holidays" sum="Total" optional="show"/>
+                <field name="weekly_off_paid" sum="Total"/>
+                <field name="weekly_off_unpaid" sum="Total" decoration-danger="weekly_off_unpaid"/>
+                <field name="weekly_off_sandwich" sum="Total" optional="show"/>
+                <field name="late_login_days" sum="Total" optional="show"/>
+                <field name="total_lop" sum="Total" decoration-bf="1"/>
+                <field name="absent_days" sum="Total" optional="hide"/>
+                <field name="applied_in_payroll" optional="show"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_leave_weekoff_report_form" model="ir.ui.view">
+        <field name="name">leave.weekoff.report.form</field>
+        <field name="model">leave.weekoff.report</field>
+        <field name="arch" type="xml">
+            <form string="Leave &amp; Weekly Off" create="0" edit="0">
+                <sheet>
+                    <div class="oe_title">
+                        <h1><field name="employee_name"/></h1>
+                        <h3><field name="period_label"/></h3>
+                    </div>
+                    <group>
+                        <group string="Employee">
+                            <field name="employee_code"/>
+                            <field name="department_name"/>
+                            <field name="country"/>
+                            <field name="company_id"/>
+                            <field name="applied_in_payroll"/>
+                        </group>
+                        <group string="Days">
+                            <field name="working_days"/>
+                            <field name="worked_days"/>
+                            <field name="paid_leave"/>
+                            <field name="unpaid_leave"/>
+                            <field name="holidays"/>
+                            <field name="absent_days"/>
+                            <field name="outside_days" invisible="not outside_days"/>
+                        </group>
+                        <group string="Weekly Offs">
+                            <field name="weekly_off_days"/>
+                            <field name="weekly_off_paid"/>
+                            <field name="weekly_off_unpaid"/>
+                            <field name="weekly_off_sandwich"/>
+                        </group>
+                        <group string="Loss of Pay">
+                            <field name="unpaid_leave" string="Unpaid Leave"/>
+                            <field name="weekly_off_unpaid" string="Unpaid Weekly Offs"/>
+                            <field name="late_login_days"/>
+                            <field name="total_lop"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="Day by Day" name="days">
+                            <field name="day_ids">
+                                <list decoration-danger="lop &gt; 0" decoration-muted="kind == 'outside'"
+                                      decoration-info="kind == 'holiday'">
+                                    <field name="date"/>
+                                    <field name="weekday"/>
+                                    <field name="kind"/>
+                                    <field name="status"/>
+                                    <field name="leave_name"/>
+                                    <field name="attended"/>
+                                    <field name="lop" sum="Total"/>
+                                    <field name="reason"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
+                    <div class="text-muted">Generated <field name="generated_on" readonly="1"/></div>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_leave_weekoff_report_pivot" model="ir.ui.view">
+        <field name="name">leave.weekoff.report.pivot</field>
+        <field name="model">leave.weekoff.report</field>
+        <field name="arch" type="xml">
+            <pivot string="Leave &amp; Weekly Off">
+                <field name="period_anchor" interval="month" type="col"/>
+                <field name="employee_name" type="row"/>
+                <field name="weekly_off_unpaid" type="measure"/>
+                <field name="total_lop" type="measure"/>
+            </pivot>
+        </field>
+    </record>
+
+    <record id="view_leave_weekoff_report_search" model="ir.ui.view">
+        <field name="name">leave.weekoff.report.search</field>
+        <field name="model">leave.weekoff.report</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="employee_name"/>
+                <field name="department_name"/>
+                <field name="period_label"/>
+                <filter name="india" string="India" domain="[('country', '=', 'india')]"/>
+                <filter name="dubai" string="Dubai" domain="[('country', '=', 'dubai')]"/>
+                <separator/>
+                <filter name="unpaid_weekoff" string="Has Unpaid Weekly Off" domain="[('weekly_off_unpaid', '&gt;', 0)]"/>
+                <filter name="sandwich" string="Has Sandwich Leave" domain="[('weekly_off_sandwich', '&gt;', 0)]"/>
+                <filter name="has_lop" string="Has LOP" domain="[('total_lop', '&gt;', 0)]"/>
+                <group expand="0" string="Group By">
+                    <filter name="group_month" string="Leave Month" context="{'group_by': 'period_label'}"/>
+                    <filter name="group_country" string="Country" context="{'group_by': 'country'}"/>
+                    <filter name="group_department" string="Department" context="{'group_by': 'department_name'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_leave_weekoff_report" model="ir.actions.act_window">
+        <field name="name">Leave &amp; Weekly Off Report</field>
+        <field name="res_model">leave.weekoff.report</field>
+        <field name="view_mode">list,form,pivot</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">No report generated yet</p>
+            <p>Use Leave &gt; Leave &amp; Weekly Off &gt; Generate Monthly Report.</p>
+        </field>
+    </record>
+
+    <!-- ============================================================ wizard -->
+    <record id="view_leave_weekoff_report_wizard_form" model="ir.ui.view">
+        <field name="name">leave.weekoff.report.wizard.form</field>
+        <field name="model">leave.weekoff.report.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Leave &amp; Weekly Off Report">
+                <group>
+                    <group>
+                        <field name="month"/>
+                        <field name="year" options="{'format': false}"/>
+                        <field name="period_label"/>
+                    </group>
+                    <group>
+                        <field name="country"/>
+                        <field name="employee_ids" widget="many2many_tags"
+                               placeholder="All employees of the country"/>
+                    </group>
+                </group>
+                <footer>
+                    <button name="action_generate" type="object" string="Show Report" class="btn-primary"/>
+                    <button name="action_download_xlsx" type="object" string="Download Excel" class="btn-secondary"/>
+                    <button string="Cancel" special="cancel" class="btn-secondary"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_leave_weekoff_report_wizard" model="ir.actions.act_window">
+        <field name="name">Generate Monthly Report</field>
+        <field name="res_model">leave.weekoff.report.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+
+    <!-- ============================================================ menus (HR only) -->
+    <menuitem id="menu_leave_weekoff" name="Leave &amp; Weekly Off"
+              parent="leave_management_rk.menu_leave_root" sequence="6"
+              groups="leave_management_rk.group_hr_manager"/>
+    <menuitem id="menu_leave_weekoff_report_wizard" name="Generate Monthly Report"
+              parent="menu_leave_weekoff" action="action_leave_weekoff_report_wizard" sequence="1"
+              groups="leave_management_rk.group_hr_manager"/>
+    <menuitem id="menu_leave_weekoff_report" name="Leave &amp; Weekly Off Report"
+              parent="menu_leave_weekoff" action="action_leave_weekoff_report" sequence="2"
+              groups="leave_management_rk.group_hr_manager"/>
+    <menuitem id="menu_leave_weekoff_policy" name="Weekly Off Policy"
+              parent="menu_leave_weekoff" action="action_leave_weekoff_policy" sequence="3"
+              groups="leave_management_rk.group_hr_manager"/>
+</odoo>
