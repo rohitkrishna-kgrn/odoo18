@@ -11,8 +11,8 @@ from ..controllers.whatsapp_webhook import VerifyTokenLogFilter
 from .common import payload
 
 URL = '/crm/whatsapp/webhook'
-CONTROLLER = 'odoo.addons.crm_whatsapp_webhook_gk.controllers.whatsapp_webhook'
-CONFIG = 'odoo.addons.crm_whatsapp_webhook_gk.models.whatsapp_config'
+CONTROLLER = 'odoo.addons.crm_whatsapp_lead_gk.controllers.whatsapp_webhook'
+CONFIG = 'odoo.addons.crm_whatsapp_lead_gk.models.whatsapp_config'
 
 
 @tagged('post_install', '-at_install', 'crm_whatsapp')
@@ -118,7 +118,7 @@ class TestWhatsappWebhook(HttpCase):
         self.assertFalse(self._leads('wamid.E'))
 
     # 9 - missing optional fields
-    @mute_logger('odoo.addons.crm_whatsapp_webhook_gk.models.crm_lead')
+    @mute_logger('odoo.addons.crm_whatsapp_lead_gk.models.crm_lead')
     def test_missing_optional_fields(self):
         data = payload()
         value = data['entry'][0]['changes'][0]['value']

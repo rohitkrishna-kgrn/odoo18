@@ -18,7 +18,7 @@ class CrmMailLeadAssignWizard(models.TransientModel):
         leads = self.whatsapp_lead_ids
         leads._whatsapp_assign_to_user(self.user_id)
         action = self.env['ir.actions.actions']._for_xml_id(
-            'crm_whatsapp_webhook_gk.whatsapp_lead_action')
+            'crm_whatsapp_lead_gk.whatsapp_lead_action')
         # The lead may now belong to a colleague and be out of this user's
         # reach, so go back to the list instead of opening it.
         return {

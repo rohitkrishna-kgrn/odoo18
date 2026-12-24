@@ -118,7 +118,7 @@ class CrmLead(models.Model):
             'company_id': self.env.company.id,
         })._prepare_crm_lead_values(self.env['res.users'])
         source = self.env.ref(
-            'crm_whatsapp_webhook_gk.utm_source_whatsapp', raise_if_not_found=False)
+            'crm_whatsapp_lead_gk.utm_source_whatsapp', raise_if_not_found=False)
         values.update({
             'type': 'lead',
             'phone': '+%s' % number if number else False,
@@ -193,7 +193,7 @@ class CrmLead(models.Model):
             'type': 'ir.actions.act_window',
             'res_model': 'crm.mail.lead.assign.wizard',
             'views': [(self.env.ref(
-                'crm_whatsapp_webhook_gk.whatsapp_assign_wizard_view_form').id, 'form')],
+                'crm_whatsapp_lead_gk.whatsapp_assign_wizard_view_form').id, 'form')],
             'target': 'new',
             'context': {'default_whatsapp_lead_ids': [fields.Command.set(pending.ids)]},
         }

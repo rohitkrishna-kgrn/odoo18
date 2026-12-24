@@ -15,7 +15,7 @@ class TestWhatsappLeads(TransactionCase):
         super().setUpClass()
         cls.config = cls.env['crm.whatsapp.config']._get_config()
         cls.salesman = new_test_user(cls.env, 'zqx_wa_sales', 'sales_team.group_sale_salesman')
-        cls.wa_admin = new_test_user(cls.env, 'zqx_wa_admin', 'crm_whatsapp_webhook_gk.group_crm_whatsapp_admin')
+        cls.wa_admin = new_test_user(cls.env, 'zqx_wa_admin', 'crm_whatsapp_lead_gk.group_crm_whatsapp_admin')
         cls.config._process_payload(payload())
         cls.lead = cls.env['crm.lead'].search([('whatsapp_message_id', '=', 'ABGGFlA5Fpa')])
 
@@ -38,8 +38,8 @@ class TestWhatsappLeads(TransactionCase):
                 self.config.access_token = token
 
     def test_menus(self):
-        leads = self.env.ref('crm_whatsapp_webhook_gk.whatsapp_leads_menu')
-        config = self.env.ref('crm_whatsapp_webhook_gk.whatsapp_config_menu')
+        leads = self.env.ref('crm_whatsapp_lead_gk.whatsapp_leads_menu')
+        config = self.env.ref('crm_whatsapp_lead_gk.whatsapp_config_menu')
         visible = {user: self.env['ir.ui.menu'].with_user(user)._visible_menu_ids()
                    for user in (self.salesman, self.wa_admin)}
         self.assertNotIn(leads.id, visible[self.salesman])
@@ -48,7 +48,7 @@ class TestWhatsappLeads(TransactionCase):
         self.assertIn(config.id, visible[self.wa_admin])
 
     def test_access_is_separate_from_mail_leads(self):
-        leads = self.env.ref('crm_whatsapp_webhook_gk.whatsapp_leads_menu')
+        leads = self.env.ref('crm_whatsapp_lead_gk.whatsapp_leads_menu')
         mail_leads = self.env.ref('crm_mail_lead_rk.crm_mail_lead_menu')
         mail_only = new_test_user(
             self.env, 'zqx_mail_only', 'crm_mail_lead_rk.group_crm_mail_lead_admin')
@@ -59,8 +59,8 @@ class TestWhatsappLeads(TransactionCase):
             self.config.with_user(mail_only).read(['access_token'])
 
     def test_user_form_offers_administrator_only(self):
-        category = self.env.ref('crm_whatsapp_webhook_gk.module_category_crm_whatsapp')
-        admin = self.env.ref('crm_whatsapp_webhook_gk.group_crm_whatsapp_admin')
+        category = self.env.ref('crm_whatsapp_lead_gk.module_category_crm_whatsapp')
+        admin = self.env.ref('crm_whatsapp_lead_gk.group_crm_whatsapp_admin')
         self.assertEqual(self.env['res.groups'].search([('category_id', '=', category.id)]), admin)
         fields = self.env['res.users'].fields_get()
         self.assertTrue(f'in_group_{admin.id}' in fields or f'sel_groups_{admin.id}' in fields)
@@ -123,8 +123,8 @@ class TestWhatsappLeads(TransactionCase):
         Lead = self.env['crm.lead'].with_user(self.wa_admin)
         ref = self.env.ref
         views = Lead.get_views([
-            (ref('crm_whatsapp_webhook_gk.whatsapp_lead_view_list').id, 'list'),
-            (ref('crm_whatsapp_webhook_gk.whatsapp_lead_view_search').id, 'search'),
+            (ref('crm_whatsapp_lead_gk.whatsapp_lead_view_list').id, 'list'),
+            (ref('crm_whatsapp_lead_gk.whatsapp_lead_view_search').id, 'search'),
             (ref('crm.crm_lead_view_form').id, 'form')])['views']
         self.assertIn('name="whatsapp"', views['form']['arch'])
         self.assertIn('action_whatsapp_open_assign_wizard', views['list']['arch'])

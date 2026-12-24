@@ -7,7 +7,7 @@
         <field name="arch" type="xml">
             <xpath expr="//header" position="inside">
                 <button name="action_whatsapp_open_assign_wizard" type="object" string="Assign To"
-                        class="btn-secondary" groups="crm_whatsapp_webhook_gk.group_crm_whatsapp_admin"
+                        class="btn-secondary" groups="crm_whatsapp_lead_gk.group_crm_whatsapp_admin"
                         invisible="lead_source_type != 'whatsapp' or user_id or not active"/>
             </xpath>
             <xpath expr="//notebook" position="inside">

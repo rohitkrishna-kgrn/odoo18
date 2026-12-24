@@ -1,4 +1,4 @@
-# CRM WhatsApp Webhook (`crm_whatsapp_webhook_gk`)
+# CRM WhatsApp Leads (`crm_whatsapp_lead_gk`)
 
 Creates one CRM lead for every message a customer sends to the company's
 WhatsApp Business number (Meta WhatsApp Cloud API). Leads are listed under
@@ -9,10 +9,14 @@ WhatsApp Business number (Meta WhatsApp Cloud API). Leads are listed under
 First installation, no service restart needed:
 
     /opt/odoo18/venv/bin/python3 /opt/odoo18/odoo/odoo-bin -c /etc/odoo18.conf -d live \
-        -i crm_whatsapp_webhook_gk --stop-after-init --http-port=8199 --gevent-port=8299 --workers=0
+        -i crm_whatsapp_lead_gk --stop-after-init --http-port=8199 --gevent-port=8299 --workers=0
 
 After changing the code: `systemctl restart odoo18`, then run the same command
 with `-u` instead of `-i`. The result is in `/var/log/odoo18/odoo18.log`.
+
+The module was called `crm_whatsapp_webhook_gk` before 18.0.1.3.0. Installing this one on
+a database that has the old module takes over its leads, settings, token and access
+rights. Delete the old folder afterwards; do not uninstall the old module first.
 
 ## Configure
 
