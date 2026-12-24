@@ -1,9 +1,11 @@
 import psycopg2
+from lxml import etree
 
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import TransactionCase, new_test_user, tagged
 from odoo.tools import mute_logger
 
+from ..hooks import adopt_whatsapp_tag
 from .common import payload
 
 
@@ -118,6 +120,22 @@ class TestWhatsappLeads(TransactionCase):
     def test_database_refuses_a_second_lead(self):
         with self.assertRaises(psycopg2.errors.UniqueViolation), self.env.cr.savepoint():
             self.env['crm.lead'].create({'name': 'Zqx', 'whatsapp_message_id': 'ABGGFlA5Fpa'})
+
+    def test_email_is_mandatory_only_once_assigned(self):
+        arch = etree.fromstring(self.env['crm.lead'].get_view(
+            self.env.ref('crm.crm_lead_view_form').id, 'form')['arch'])
+        rules = [node.get('required') for node in arch.iter('field')
+                 if node.get('name') == 'email_from' and node.get('required')]
+        self.assertEqual(rules, ["lead_source_type != 'whatsapp' or user_id"])
+
+    def test_existing_tag_is_adopted(self):
+        tag = self.env.ref('crm_whatsapp_lead_gk.crm_tag_whatsapp')
+        self.env.flush_all()
+        self.env.cr.execute("DELETE FROM ir_model_data WHERE name = 'crm_tag_whatsapp'")
+        adopt_whatsapp_tag(self.env.cr)
+        adopt_whatsapp_tag(self.env.cr)
+        self.env.registry.clear_all_caches()
+        self.assertEqual(self.env.ref('crm_whatsapp_lead_gk.crm_tag_whatsapp'), tag)
 
     def test_views_load(self):
         Lead = self.env['crm.lead'].with_user(self.wa_admin)

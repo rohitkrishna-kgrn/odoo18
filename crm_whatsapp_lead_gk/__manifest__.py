@@ -1,6 +1,6 @@
 {
     'name': 'CRM WhatsApp Lead GK',
-    'version': '18.0.1.3.0',
+    'version': '18.0.1.4.0',
     'author': 'Gokul',
     'category': 'Sales/CRM',
     'summary': 'Turn incoming WhatsApp Business messages into CRM leads',
@@ -12,7 +12,7 @@ Receives WhatsApp messages from the Meta WhatsApp Cloud API and creates one
 CRM lead per message, listed under CRM > WhatsApp Leads next to Mail Leads.
 Set up under CRM > Configuration > WhatsApp Webhook Configuration.
 """,
-    'depends': ['crm', 'crm_mail_lead_rk', 'utm'],
+    'depends': ['crm', 'crm_mail_lead_rk', 'crm_extended_rk', 'utm'],
     'data': [
         'security/crm_whatsapp_security.xml',
         'security/ir.model.access.csv',

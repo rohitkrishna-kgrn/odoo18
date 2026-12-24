@@ -3,6 +3,12 @@
     <record id="utm_source_whatsapp" model="utm.source">
         <field name="name">WhatsApp</field>
     </record>
+    <!-- Set on every WhatsApp lead, and available in the Tags dropdown. -->
+    <record id="crm_tag_whatsapp" model="crm.tag">
+        <field name="name">WHATSAPP</field>
+        <field name="color">10</field>
+        <field name="selectable" eval="True"/>
+    </record>
     <!-- One configuration per database; its token is generated at install. -->
     <record id="whatsapp_config_main" model="crm.whatsapp.config">
         <field name="name">WhatsApp Webhook</field>

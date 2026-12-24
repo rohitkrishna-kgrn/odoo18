@@ -37,6 +37,11 @@ rights. Delete the old folder afterwards; do not uninstall the old module first.
 
 Set it on the user form (*Settings > Users*), in the **CRM WhatsApp Leads** dropdown.
 
+## Email and tag on WhatsApp leads
+
+- Every WhatsApp lead gets the **WHATSAPP** tag.
+- Email is optional while the lead has no salesperson and mandatory once it is assigned.
+
 ## How messages are authenticated
 
 - **Verification (GET):** `hub.verify_token` must equal the Access Token.

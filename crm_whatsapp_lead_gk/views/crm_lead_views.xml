@@ -4,11 +4,17 @@
         <field name="name">crm.lead.form.whatsapp</field>
         <field name="model">crm.lead</field>
         <field name="inherit_id" ref="crm.crm_lead_view_form"/>
+        <!-- After crm_extended_rk, which makes Email always mandatory. -->
+        <field name="priority">99</field>
         <field name="arch" type="xml">
             <xpath expr="//header" position="inside">
                 <button name="action_whatsapp_open_assign_wizard" type="object" string="Assign To"
                         class="btn-secondary" groups="crm_whatsapp_lead_gk.group_crm_whatsapp_admin"
                         invisible="lead_source_type != 'whatsapp' or user_id or not active"/>
+            </xpath>
+            <!-- WhatsApp gives no email: ask for it only once the lead is assigned. -->
+            <xpath expr="//group[@name='opportunity_partner']//field[@name='email_from']" position="attributes">
+                <attribute name="required">lead_source_type != 'whatsapp' or user_id</attribute>
             </xpath>
             <xpath expr="//notebook" position="inside">
                 <page string="WhatsApp" name="whatsapp" invisible="lead_source_type != 'whatsapp'">
@@ -47,6 +53,7 @@
                 <field name="whatsapp_number"/>
                 <field name="whatsapp_message_type" string="Message Type" optional="show"/>
                 <field name="whatsapp_business_number" optional="hide"/>
+                <field name="tag_ids" widget="many2many_tags" options="{'color_field': 'color'}" optional="show"/>
                 <field name="user_id" string="Assigned To" widget="many2one_avatar_user" optional="show"/>
                 <field name="team_id" optional="hide"/>
                 <field name="activity_ids" widget="list_activity" optional="show"/>
@@ -70,6 +77,7 @@
                 <field name="whatsapp_number"/>
                 <field name="description" string="Message"/>
                 <field name="whatsapp_business_number"/>
+                <field name="tag_ids" string="Tag"/>
                 <field name="user_id"/>
                 <field name="team_id"/>
                 <filter name="filter_new" string="To Assign" domain="[('user_id', '=', False)]"/>

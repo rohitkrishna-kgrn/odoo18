@@ -2,7 +2,31 @@ OLD_NAME = 'crm_whatsapp_webhook_gk'
 NEW_NAME = 'crm_whatsapp_lead_gk'
 
 
+def adopt_whatsapp_tag(cr):
+    """Tag names are unique: reuse a WHATSAPP tag somebody already created."""
+    cr.execute("""
+        INSERT INTO ir_model_data (module, name, model, res_id, noupdate)
+        SELECT %s, 'crm_tag_whatsapp', 'crm.tag', t.id, TRUE
+          FROM crm_tag t
+         WHERE upper(trim(t.name->>'en_US')) = 'WHATSAPP'
+           AND NOT EXISTS (SELECT 1 FROM ir_model_data
+                            WHERE module = %s AND name = 'crm_tag_whatsapp')
+         ORDER BY (t.name->>'en_US' = 'WHATSAPP') DESC, t.id LIMIT 1
+     RETURNING res_id""", [NEW_NAME, NEW_NAME])
+    row = cr.fetchone()
+    if row:
+        cr.execute("""
+            UPDATE crm_tag SET selectable = TRUE,
+                   name = jsonb_set(name, '{en_US}', '"WHATSAPP"')
+             WHERE id = %s""", row)
+
+
 def pre_init_hook(env):
+    _take_over_old_module(env)
+    adopt_whatsapp_tag(env.cr)
+
+
+def _take_over_old_module(env):
     """Take over from the module's former name.
 
     The records keep their ids: only the module that owns them changes, so the

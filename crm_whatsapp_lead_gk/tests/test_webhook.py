@@ -76,6 +76,7 @@ class TestWhatsappWebhook(HttpCase):
         }])
         self.assertIn('this is a text message', lead.description)
         self.assertEqual(lead.source_id.name, 'WhatsApp')
+        self.assertEqual(lead.tag_ids.mapped('name'), ['WHATSAPP'])
         self.assertEqual(lead.company_id, self.config.company_id)
 
     def test_message_text_is_escaped(self):

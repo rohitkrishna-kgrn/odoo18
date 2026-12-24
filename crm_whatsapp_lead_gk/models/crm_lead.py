@@ -119,8 +119,10 @@ class CrmLead(models.Model):
         })._prepare_crm_lead_values(self.env['res.users'])
         source = self.env.ref(
             'crm_whatsapp_lead_gk.utm_source_whatsapp', raise_if_not_found=False)
+        tag = self.env.ref('crm_whatsapp_lead_gk.crm_tag_whatsapp', raise_if_not_found=False)
         values.update({
             'type': 'lead',
+            'tag_ids': [fields.Command.set(tag.ids)] if tag else [],
             'phone': '+%s' % number if number else False,
             'source_id': source.id if source else False,
             'lead_source_type': 'whatsapp',
