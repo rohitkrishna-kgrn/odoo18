@@ -1,6 +1,6 @@
 {
     'name': 'Country Payroll (Payroll Extension)',
-    'version': '18.0.1.67.2',
+    'version': '18.0.1.68.0',
     'category': 'Generic Modules/Human Resources',
     'summary': 'Country-wise payroll batches, quotation-approver approval, '
                'payslip distribution and employee self-service payslips inside Payroll',

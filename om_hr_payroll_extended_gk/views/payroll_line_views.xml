@@ -155,6 +155,7 @@
                                     <field name="late_deduct_days" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
                                     <field name="worked_hours" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')" widget="float_time"/>
                                     <field name="work_from_home" invisible="not pf_esi_applies or is_stipend" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
+                                    <field name="wfh_days" invisible="not pf_esi_applies or is_stipend or not work_from_home" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')"/>
                                     <field name="overtime_hours" readonly="batch_state not in ('draft', 'calculated', 'rejected', 'resubmit')" widget="float_time"/>
                                 </group>
                             </group>

@@ -3,13 +3,13 @@ from odoo.exceptions import ValidationError
 
 from . import tools
 
-from .payroll_line import CONTRACT_COMPONENTS
+from .payroll_line import CONTRACT_COMPONENTS, WFH_DAYS
 
 # Every contract deduction (Monthly Deductions) plus the Employer Contributions that come with PF / ESI:
 # all 0 on a contract whose Salary Structure Type has No Deductions (Stipend)
 STIPEND_ZERO_FIELDS = (
     'epf_amount', 'esi_amount', 'pt_amount', 'tds_amount', 'other_deduction',
-    'employer_eps_amount', 'employer_epf_amount', 'employer_esi_amount',
+    'employer_eps_amount', 'employer_epf_amount', 'employer_esi_amount', 'work_from_home',
 )
 
 # contract fields a Country Payroll line shows; all but the reference change the pay
@@ -17,6 +17,7 @@ CONTRACT_WATCH = set(CONTRACT_COMPONENTS.values()) | {
     'name', 'date_start', 'date_end', 'state', 'esi_amount', 'epf_amount', 'struct_id', 'resource_calendar_id',
     'esi_applicable', 'employer_eps_amount', 'employer_epf_amount', 'epf_manual', 'employer_pf_manual', 'esi_manual',
     'monthly_ctc', 'employer_esi_amount', 'employer_esi_manual', 'structure_type_id', 'esi_enabled',
+    'work_from_home', 'wfh_days',
 }
 ESI_NO_LOCK_CTX = 'esi_no_lock'     # contract write made by the ESI lock itself
 
@@ -46,6 +47,25 @@ class HrContract(models.Model):
         string='Stipend (No Deductions)', related='structure_type_id.no_deductions',
         help="The Salary Structure Type has No Deductions (Stipend): no deductions or Employer Contributions "
              "can be put on this contract.")
+
+    # Work From Home (India): Country Payroll deducts Gross / 30 x 4% x No. of Work From Home Days every month
+    # the toggle is ON (payroll.country.line follows both, unless typed on the payroll for that month)
+    work_from_home = fields.Boolean(
+        string='Work From Home', tracking=True,
+        help="India: ON = the Work From Home Deduction is taken off the salary every month: Gross / 30 x 4% x "
+             "No. of Work From Home Days (30 days = 4% of the Gross).")
+    wfh_days = fields.Float(
+        string='No. of Work From Home Days', digits=(16, 2), default=30.0, tracking=True,
+        help="Work From Home days a month the deduction is made for, 0 to 30. 30 by default: the full 4% of the "
+             "Gross; e.g. 10 days = Gross / 30 x 4% x 10. It stays as typed for the next months until it is "
+             "changed again; every change is recorded in the chatter.")
+
+    @api.constrains('wfh_days')
+    def _check_wfh_days(self):
+        for contract in self:
+            if not 0.0 <= contract.wfh_days <= WFH_DAYS:
+                raise ValidationError(_("%(contract)s: No. of Work From Home Days must be between 0 and %(max)s.",
+                                        contract=contract.display_name, max=WFH_DAYS))
 
     # ESI toggle (India): on / off by the ESI eligibility, locked for the contribution period
     # (April - September, October - March); see hr.employee.esi.period
@@ -559,6 +579,7 @@ class HrContract(models.Model):
         for contract in self:
             if contract.is_stipend:
                 contract.pt_amount = contract.tds_amount = contract.other_deduction = 0.0
+                contract.work_from_home = False
 
     def _check_stipend_vals(self, vals):
         """A deduction typed on a Stipend contract is refused (the form hides them; this catches the

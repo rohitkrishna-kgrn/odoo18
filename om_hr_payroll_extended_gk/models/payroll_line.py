@@ -94,6 +94,7 @@ SHEET_COLUMNS = [
     ('worked_hours', 'Worked Hours', 'Attendance', 'hours', True, None),
     ('overtime_hours', 'Overtime Hours', 'Attendance', 'hours', True, None),
     ('work_from_home', 'Work From Home', 'Attendance', 'bool', True, 'india'),
+    ('wfh_days', 'Work From Home Days', 'Attendance', 'days', True, 'india'),
     ('min_lop_days', 'Minimum LOP (records)', 'Attendance', 'days', False, None),
     ('paid_leave_days', 'Paid Leave', 'Leave', 'days', True, None),
     ('unpaid_leave_days', 'Unpaid Leave', 'Leave', 'days', True, None),
@@ -123,7 +124,7 @@ SHEET_COLUMNS = [
     ('pf_employer_epf', 'Employer EPF', 'Employer Contributions', 'money', True, 'india'),
     ('esi_employer', 'Employer ESI', 'Employer Contributions', 'money', False, 'india'),
 ]
-SHEET_PF_ONLY = {'epf', 'esi', 'wfh_deduction', 'work_from_home', 'pf_employer_eps', 'pf_employer_epf',
+SHEET_PF_ONLY = {'epf', 'esi', 'wfh_deduction', 'work_from_home', 'wfh_days', 'pf_employer_eps', 'pf_employer_epf',
                  'esi_employer', 'slip_tds'}     # India employees only (pf_esi_applies)
 LOP_INPUTS = {'lop_days', 'present_days', 'working_days', 'paid_leave_days', 'absent_days', 'unpaid_leave_days',
               'unpaid_weekly_off_days', 'late_deduct_days'}
@@ -141,7 +142,7 @@ SNAPSHOT_EDITABLE = [
     'total_days', 'working_days', 'present_days', 'absent_days', 'half_days', 'late_arrivals',
     'late_deduct_days', 'worked_hours', 'overtime_hours', 'weekly_off_days', 'public_holidays',
     'unpaid_weekly_off_days', 'out_of_contract_days', 'paid_leave_days', 'unpaid_leave_days',
-    'pf_esi_entry', 'work_from_home',
+    'pf_esi_entry', 'work_from_home', 'wfh_days',
 ]
 # typed values of these change the pay -> the payslip is recalculated
 # line field -> hr.contract field read by the Payroll salary rules
@@ -153,7 +154,7 @@ CONTRACT_COMPONENTS = {
 }
 CALC_KEYS = set(CONTRACT_COMPONENTS) | {'pf_esi_entry', 'contract_start', 'contract_end', 'window_from', 'window_to',
              'total_days', 'working_days', 'present_days', 'absent_days', 'paid_leave_days', 'unpaid_leave_days',
-             'late_deduct_days', 'work_from_home', 'weekly_off_days', 'public_holidays', 'unpaid_weekly_off_days',
+             'late_deduct_days', 'work_from_home', 'wfh_days', 'weekly_off_days', 'public_holidays', 'unpaid_weekly_off_days',
              'contract_state', 'structure_name', 'schedule_name'}
 # Line value -> (source record, field) it comes from. Typing one of these in the
 # popup writes it to the Employee / Contract (never a manual override), and a change
@@ -330,7 +331,13 @@ class PayrollCountryLine(models.Model):
     worked_hours = fields.Float(string='Worked Hours', digits=(16, 2))
     work_from_home = fields.Boolean(
         string='Work From Home', tracking=True,
-        help="India: deducts the Work From Home Deduction (Gross / 30 x 4% x 30) from this month's salary.")
+        help="India: deducts the Work From Home Deduction (Gross / 30 x 4% x Work From Home Days) from this "
+             "month's salary. Comes from the contract (Monthly Deductions > Work From Home); changed here, it "
+             "applies to this payroll month only.")
+    wfh_days = fields.Float(
+        string='Work From Home Days', digits=(16, 2), default=float(WFH_DAYS), tracking=True,
+        help="Days the Work From Home Deduction is made for, 0 to 30. Comes from the contract (Monthly Deductions > "
+             "No. of Work From Home Days); changed here, it applies to this payroll month only.")
     overtime_hours = fields.Float(string='Overtime Hours', digits=(16, 2))
     weekly_off_days = fields.Float(string='Weekly Off Days', digits=(16, 2),
                                    help="Paid weekly offs. With the weekly-off rules on (Leave > Leave & Weekly Off > "
@@ -419,7 +426,8 @@ class PayrollCountryLine(models.Model):
                                        help="Contract / typed other deductions. The Work From Home Deduction is "
                                             "added on top of them (Total Other Deductions).")
     wfh_deduction = fields.Monetary(string='Work From Home Deduction', readonly=True,
-                                    help="India, Work From Home ticked: Gross / 30 x 4% x 30. Calculated, never typed.")
+                                    help="India, Work From Home ticked: Gross / 30 x 4% x Work From Home Days. "
+                                         "Calculated, never typed.")
     total_other_deductions = fields.Monetary(string='Total Other Deductions', compute='_compute_totals', store=True)
     gross = fields.Monetary(string='Gross Salary', compute='_compute_totals', store=True)
     total_deductions = fields.Monetary(string='Total Deductions', compute='_compute_totals', store=True)
@@ -623,18 +631,28 @@ class PayrollCountryLine(models.Model):
         return self.env.ref('om_hr_payroll.action_report_payslip').report_action(lines.sudo().payslip_id)
 
     # Work From Home Deduction follows the checkbox on screen at once (Save recalculates it)
-    @api.onchange('work_from_home')
+    @api.onchange('work_from_home', 'wfh_days')
     def _onchange_work_from_home(self):
         for line in self:
             line.wfh_deduction = line._wfh_amount(line.gross) \
                 if line.work_from_home and line.pf_esi_applies and not line.is_stipend else 0.0
 
     def _wfh_amount(self, gross):
-        """Daily Gross = Gross / 30; daily deduction = daily Gross x WFH %; monthly = daily x 30."""
+        """Daily Gross = Gross / 30; daily deduction = daily Gross x WFH %; monthly = daily x Work From Home
+        Days (30 by default = the full WFH % of the Gross)."""
         self.ensure_one()
         rate = self.payroll_country_id.wfh_rate if self.payroll_country_id else 4.0
         daily = (gross or 0.0) / WFH_DAYS
-        return float_round(daily * rate / 100.0 * WFH_DAYS, 2)
+        days = min(max(self.wfh_days or 0.0, 0.0), WFH_DAYS)
+        return float_round(daily * rate / 100.0 * days, 2)
+
+    def _contract_wfh_vals(self):
+        """Work From Home toggle and days of the contract (India only, never on a Stipend)."""
+        self.ensure_one()
+        contract = self.sudo().contract_id
+        india = self.sudo().employee_id.country_for_leave == 'india'
+        return {'work_from_home': bool(contract.work_from_home and india and not contract.is_stipend),
+                'wfh_days': contract.wfh_days if contract else float(WFH_DAYS)}
 
     @api.depends('manual_keys')
     def _compute_has_manual(self):
@@ -820,10 +838,13 @@ class PayrollCountryLine(models.Model):
                 if not line.pf_esi_applies:
                     raise UserError(_("%s: the Work From Home Deduction applies to India employees only.")
                                     % line.employee_name)
+        if 'wfh_days' in vals and not 0.0 <= float(vals['wfh_days'] or 0.0) <= WFH_DAYS:
+            raise UserError(_("Work From Home Days must be between 0 and %s.") % WFH_DAYS)
         for line in self:
             line._check_officer()
             manual = line._manual()
             line_vals = dict(vals)
+            contract_wfh = line._contract_wfh_vals()
             if 'lop_days' in vals and not (LOP_INPUTS - {'lop_days'}) & set(vals):
                 # Loss of Pay Days typed alone (no attendance / leave value with it, which would explain
                 # the new LOP): Present Days takes up the difference
@@ -932,6 +953,8 @@ class PayrollCountryLine(models.Model):
                         manual.discard(key)
                     else:
                         manual.add(key)
+                elif key in contract_wfh and new == contract_wfh[key]:
+                    manual.discard(key)                     # same as the contract: follows it again
                 else:
                     manual.add(key)
                 if changed:
@@ -1076,7 +1099,7 @@ class PayrollCountryLine(models.Model):
                 'old_value': line._fmt(line.sudo()[key]) if key != 'leave_detail_ids' else _('edited'),
                 'new_value': _('back to calculated / source value')} for key in sorted(manual)])
             line._system_write({'manual_keys': ',', 'pf_esi_entry': line.payroll_country_id.pf_esi_mode,
-                                'work_from_home': False, 'lop_floor_waived': False})
+                                'lop_floor_waived': False})
             line._refresh_snapshot()
             if line.payslip_id:
                 line._calculate()
@@ -1150,6 +1173,7 @@ class PayrollCountryLine(models.Model):
                 'window_from': start,
                 'window_to': end,
             }
+            vals.update(line._contract_wfh_vals())
             vals.update(line._previous_payslip_vals())
             vals.update(line._bank_vals())
             vals.update(line._attendance_vals())
@@ -1665,7 +1689,8 @@ class PayrollCountryLine(models.Model):
                          contract.wage, contract.basic_salary, contract.struct_id.id]
                         + [contract[f] for f in ('hra', 'da', 'travel_allowance', 'medical_allowance',
                                                  'other_allowance', 'esi_amount', 'pt_amount', 'tds_amount', 'other_deduction')
-                           if f in contract._fields],
+                           if f in contract._fields]
+                        + (['wfh', contract.wfh_days] if contract.work_from_home else []),
         }
         return hashlib.sha1(json.dumps(payload, default=str).encode()).hexdigest()
 

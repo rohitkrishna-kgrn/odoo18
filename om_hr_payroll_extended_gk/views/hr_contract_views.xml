@@ -17,6 +17,24 @@
         </field>
     </record>
 
+    <!-- Work From Home (India), last of the Monthly Deductions: the toggle deducts Gross / 30 x 4% x the days -->
+    <record id="hr_contract_form_work_from_home" model="ir.ui.view">
+        <field name="name">hr.contract.form.work.from.home</field>
+        <field name="model">hr.contract</field>
+        <field name="inherit_id" ref="om_hr_payroll.hr_contract_form_inherit"/>
+        <field name="arch" type="xml">
+            <xpath expr="//group[@name='deductions']" position="inside">
+                <field name="work_from_home" widget="boolean_toggle" options="{'autosave': false}"
+                       invisible="country_for_leave != 'india' or is_stipend"/>
+                <label for="wfh_days" invisible="country_for_leave != 'india' or is_stipend or not work_from_home"/>
+                <div class="o_row" invisible="country_for_leave != 'india' or is_stipend or not work_from_home">
+                    <field name="wfh_days" nolabel="1"/>
+                    <span>days / month</span>
+                </div>
+            </xpath>
+        </field>
+    </record>
+
     <!-- Employer EPS / EPF / ESI (India): their own "Employer Contributions" section under Monthly Deductions
          (paid by the company on top of the Wage, part of the Monthly CTC, never deducted from the salary) -->
     <record id="hr_contract_form_employer_pf" model="ir.ui.view">

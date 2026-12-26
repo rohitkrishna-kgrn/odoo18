@@ -12,3 +12,4 @@ from . import test_esi_lock
 from . import test_probation
 from . import test_basic_60
 from . import test_lop_ctc
+from . import test_contract_wfh

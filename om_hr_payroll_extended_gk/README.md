@@ -256,6 +256,10 @@ systemctl restart odoo18      # new Python must be imported by the workers
   PDF for several lines; Officers of the country / Managers). `payslip_ref` is now computed from the
   payslip (number, or name before approval): the 1.29.0 renumbering had left the old numbers on the
   lines.
+* **Work From Home on the contract, India (18.0.1.68.0)**: Contract > Monthly Deductions > Work From Home
+  (toggle) + No. of Work From Home Days (0 - 30, default 30), both tracked in the contract chatter. Payroll lines
+  follow the contract; a value typed on the payroll line applies to that month only (manual_keys). Deduction =
+  Gross / 30 x WFH % x days.
 * **Work From Home Deduction, India (18.0.1.30.0)**: `work_from_home` checkbox on the line (Attendance
   tab, India lines only) -> `wfh_deduction` = Gross / 30 x WFH % (payroll.country.wfh_rate, 4) x 30, on its
   own payslip line PAYROLL_WFH "Work From Home Deduction" (structure-less DED rule, like PAYROLL_OT), set
