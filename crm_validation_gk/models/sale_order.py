@@ -1,4 +1,4 @@
-from odoo import _, api, fields, models
+from odoo import _, api, models
 from odoo.exceptions import UserError
 from odoo.tools import format_date
 
@@ -65,8 +65,8 @@ class SaleOrder(models.Model):
             and line.engagement_start and line.engagement_end)
 
     def _find_duplicate_proposal_lines(self):
-        """Lines of earlier proposals for the same customer, service and
-        description.
+        """Lines of earlier proposals for the same customer, service,
+        description and engagement period.
 
         The same service can be sold to one customer several times for
         different jobs (e.g. one commission per licence), told apart only by
@@ -76,11 +76,11 @@ class SaleOrder(models.Model):
 
         Only earlier quotations that are still open and not yet approved
         (Draft or To Approve) count. Once a proposal is approved - or
-        confirmed - the same customer and service can be quoted again. Such
-        an open line is a duplicate when its engagement period overlaps
-        (both ends inclusive), or - whatever the dates - when its engagement
-        has not ended yet. Open quotations whose period is over (old drafts
-        that were never closed) do not block.
+        confirmed - the same customer and service can be quoted again.
+
+        The period is the same only when both the engagement start and end
+        dates match. A line with another start or end date is a different
+        engagement and is allowed, even when the two periods overlap.
 
         Only quotations created before this one count, so the first proposal
         always goes through and a later copy stays blocked until the first is
@@ -96,7 +96,6 @@ class SaleOrder(models.Model):
         customer = self.partner_id.commercial_partner_id
         if not customer:
             return duplicates
-        today = fields.Date.context_today(self)
         for line in self._proposal_service_lines():
             description = description_key(line.name)
             candidates = Line.search([
@@ -106,10 +105,8 @@ class SaleOrder(models.Model):
                 ('order_id.partner_id', 'child_of', customer.id),
                 ('product_id', '=', line.product_id.id),
                 ('display_type', '=', False),
-                '|',
-                '&', ('engagement_start', '<=', line.engagement_end),
-                     ('engagement_end', '>=', line.engagement_start),
-                ('engagement_end', '>=', today),
+                ('engagement_start', '=', line.engagement_start),
+                ('engagement_end', '=', line.engagement_end),
             ])
             duplicates |= candidates.filtered(
                 lambda other: description_key(other.name) == description)
@@ -139,7 +136,7 @@ class SaleOrder(models.Model):
             ))
         raise UserError(_(
             "Duplicate proposal: %(customer)s already has a proposal for the same "
-            "service with the same description. %(blocked)s.\n\n%(rows)s",
+            "service with the same description and engagement dates. %(blocked)s.\n\n%(rows)s",
             customer=self.partner_id.commercial_partner_id.display_name,
             blocked=blocked,
             rows="\n".join(rows),

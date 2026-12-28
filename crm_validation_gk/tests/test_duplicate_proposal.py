@@ -97,11 +97,11 @@ class TestDuplicateProposal(TransactionCase):
             order.action_download_proposal()
         render.assert_not_called()
 
-    def test_overlapping_period_is_blocked(self):
+    def test_overlapping_period_is_allowed(self):
         order = self._order(self.customer, self.service,
                             date(2031, 12, 31), date(2032, 6, 30))
-        with self.assertRaisesRegex(UserError, 'Duplicate proposal'):
-            self._download(order)
+        result, render = self._download(order)
+        render.assert_called_once()
 
     def test_contact_of_same_company_is_blocked(self):
         order = self._order(self.contact, self.service, self.start, self.end)
@@ -181,8 +181,7 @@ class TestDuplicateProposal(TransactionCase):
         return order.action_submit_for_approval()
 
     def test_submit_duplicate_is_blocked(self):
-        order = self._order(self.customer, self.service,
-                            date(2031, 3, 1), date(2031, 3, 31),
+        order = self._order(self.customer, self.service, self.start, self.end,
                             salesperson=self.salesperson_a)
         with self.assertRaisesRegex(UserError, 'cannot be submitted for approval'):
             self._submit(order)
@@ -230,7 +229,7 @@ class TestDuplicateProposal(TransactionCase):
         with self.assertRaisesRegex(UserError, 'cannot be created'), \
                 self.env.cr.savepoint():
             self._create(self._create_vals(self.customer, [
-                self._line_cmd(self.service, date(2031, 6, 1), date(2031, 6, 30))]))
+                self._line_cmd(self.service, self.start, self.end)]))
         self.assertEqual(
             SaleOrder.search_count([('partner_id', '=', self.customer.id)]), count)
 
@@ -278,22 +277,54 @@ class TestDuplicateProposal(TransactionCase):
             self._line_cmd(self.other_service, self.start, self.end)]})
         self.assertEqual(len(order.order_line), 2)
 
-    # ── Open quotations block whatever the dates ──────────────────────────
-    def test_open_quotation_blocks_a_different_period(self):
-        # Quotation A is still open; B for the same customer and service is
-        # raised later for another period - B is refused.
-        with self.assertRaisesRegex(UserError, 'cannot be created'), \
+    # ── Different engagement dates are a different job ────────────────────
+    def _assert_dates_allowed(self, start, end):
+        """Create, download and submit all go through, while the existing
+        quotation is still open."""
+        order = self._create(self._create_vals(
+            self.customer, [self._line_cmd(self.service, start, end)],
+            einvoicing_service=True))
+        self.assertEqual(self.existing.state, 'draft')
+        self.assertFalse(order._find_duplicate_proposal_lines())
+        result, render = self._download(order)
+        render.assert_called_once()
+        self._submit(order)
+        self.assertEqual(order.approval_state, 'to_approve')
+
+    def test_different_period_is_allowed(self):
+        self._assert_dates_allowed(date(2033, 1, 1), date(2033, 12, 31))
+
+    def test_period_inside_the_existing_one_is_allowed(self):
+        self._assert_dates_allowed(date(2031, 6, 1), date(2031, 6, 30))
+
+    def test_only_the_start_date_differs_is_allowed(self):
+        self._assert_dates_allowed(date(2031, 2, 1), self.end)
+
+    def test_only_the_end_date_differs_is_allowed(self):
+        self._assert_dates_allowed(self.start, date(2031, 11, 30))
+
+    def test_adding_a_line_with_other_dates_later_is_allowed(self):
+        order = self._create(self._create_vals(self.customer, []))
+        order.write({'order_line': [
+            self._line_cmd(self.service, date(2031, 2, 1), date(2031, 2, 28))]})
+        self.assertEqual(len(order.order_line), 1)
+
+    def test_changing_the_dates_to_a_duplicate_is_blocked(self):
+        order = self._create(self._create_vals(self.customer, [
+            self._line_cmd(self.service, date(2032, 1, 1), date(2032, 12, 31))]))
+        with self.assertRaisesRegex(UserError, 'This change cannot be saved'):
+            order.write({'order_line': [(1, order.order_line.id, {
+                'engagement_start': self.start, 'engagement_end': self.end})]})
+
+    def test_only_the_line_with_the_same_dates_is_reported(self):
+        other = self._create(self._create_vals(self.customer, [
+            self._line_cmd(self.service, date(2032, 1, 1), date(2032, 12, 31))]))
+        with self.assertRaisesRegex(UserError, 'engagement dates') as caught, \
                 self.env.cr.savepoint():
             self._create(self._create_vals(self.customer, [
-                self._line_cmd(self.service, date(2033, 1, 1), date(2033, 12, 31))]))
-
-    def test_open_quotation_whose_period_ended_does_not_block(self):
-        old = self._order(self.other_customer, self.service,
-                          date(2020, 1, 1), date(2020, 12, 31))
-        order = self._create(self._create_vals(self.other_customer, [
-            self._line_cmd(self.service, date(2031, 1, 1), date(2031, 12, 31))]))
-        self.assertFalse(order._find_duplicate_proposal_lines())
-        self.assertEqual(old.state, 'draft')
+                self._line_cmd(self.service, date(2032, 1, 1), date(2032, 12, 31))]))
+        self.assertIn(other.name, str(caught.exception))
+        self.assertNotIn(self.existing.name, str(caught.exception))
 
     def test_popup_has_no_cancel_advice(self):
         order = self._order(self.customer, self.service, self.start, self.end)
