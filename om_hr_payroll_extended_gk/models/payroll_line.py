@@ -65,6 +65,7 @@ SHEET_COLUMNS = [
     ('employee_name', 'Employee Name', 'Employee Details', 'text', True, None),
     ('company_name', 'Company Name', 'Employee Details', 'text', False, None),
     ('job_name', 'Designation', 'Employee Details', 'text', True, None),
+    ('department_name', 'Department', 'Employee Details', 'text', True, None),
     ('joining_date', 'Date of Joining', 'Employee Details', 'date', True, None),
     ('employee_pan', 'PAN Number', 'Employee Details', 'text', True, 'india'),
     ('employee_uan', 'UAN Number (PF)', 'Employee Details', 'text', True, 'india'),
@@ -72,6 +73,9 @@ SHEET_COLUMNS = [
     ('bank_account', 'Bank Account No.', 'Employee Details', 'text', True, 'india'),
     ('bank_iban', 'IBAN Number', 'Employee Details', 'text', True, 'dubai'),
     ('payslip_ref', 'Reference', 'Payslip Details', 'text', False, None),
+    ('leave_country', 'Work Location', 'Payslip Details', 'text', False, None),
+    ('date_from', 'Date From', 'Payslip Details', 'date', False, None),
+    ('date_to', 'Date To', 'Payslip Details', 'date', False, None),
     ('total_days', 'Days in Period', 'Payslip Details', 'days', True, None),
     ('working_days', 'Work Days', 'Payslip Details', 'days', True, None),
     ('paid_days', 'Paid Days', 'Payslip Details', 'days', True, None),
@@ -100,6 +104,18 @@ SHEET_COLUMNS = [
     ('unpaid_leave_days', 'Unpaid Leave', 'Leave', 'days', True, None),
     ('absent_lop_days', 'Absent Without Leave', 'Leave', 'days', False, None),
     ('pending_leave_count', 'Leave Awaiting Approval', 'Leave', 'int', False, None),
+    # the payslip's Leave Balance box: read from Leave, or as typed here (the payslip prints these headings)
+    ('leave_accrued', 'Accrued Casual Leave', 'Leave Balance', 'days', True, 'india'),
+    ('leave_availed', 'Availed Casual Leave', 'Leave Balance', 'days', True, 'india'),
+    ('leave_closing', 'Closing Casual Leave', 'Leave Balance', 'days', True, 'india'),
+    ('leave_accrued', 'Accrued Annual Leave', 'Leave Balance', 'days', True, 'dubai'),
+    ('leave_availed', 'Availed Annual Leave', 'Leave Balance', 'days', True, 'dubai'),
+    ('leave_closing', 'Closing Annual Leave', 'Leave Balance', 'days', True, 'dubai'),
+    ('sick_availed', 'Availed Sick Leave', 'Leave Balance', 'days', True, 'india'),
+    ('sick_availed', 'Availed Sick Leave - Full Pay', 'Leave Balance', 'days', True, 'dubai'),
+    ('sick_closing', 'Closing Sick Leave - Full Pay', 'Leave Balance', 'days', True, 'dubai'),
+    ('sick_half_availed', 'Availed Sick Leave - Half Pay', 'Leave Balance', 'days', True, 'dubai'),
+    ('sick_half_closing', 'Closing Sick Leave - Half Pay', 'Leave Balance', 'days', True, 'dubai'),
     ('basic', 'Basic Salary', 'Earnings', 'money', True, None),
     ('hra', 'House Rent Allowance', 'Earnings', 'money', True, None),
     ('slip_da', 'Special Allowance', 'Earnings', 'money', True, None),
@@ -123,7 +139,15 @@ SHEET_COLUMNS = [
     ('pf_employer_eps', 'Employer EPS', 'Employer Contributions', 'money', True, 'india'),
     ('pf_employer_epf', 'Employer EPF', 'Employer Contributions', 'money', True, 'india'),
     ('esi_employer', 'Employer ESI', 'Employer Contributions', 'money', False, 'india'),
+    # last column: what the payslip prints, compared with this row (hr.payslip._payslip_differences)
+    ('payslip_check', 'Payslip Same as Sheet', 'Cross-Check', 'text', False, None),
 ]
+# Leave Balance columns; a Closing not typed itself = opening figure - Availed
+LEAVE_BALANCE_KEYS = ('leave_accrued', 'leave_availed', 'leave_closing', 'sick_availed', 'sick_closing',
+                      'sick_half_availed', 'sick_half_closing')
+LEAVE_CLOSING = {'leave_closing': ('leave_accrued', 'leave_availed'),
+                 'sick_closing': ('sick_entitled', 'sick_availed'),
+                 'sick_half_closing': ('sick_half_entitled', 'sick_half_availed')}
 SHEET_PF_ONLY = {'epf', 'esi', 'wfh_deduction', 'work_from_home', 'wfh_days', 'pf_employer_eps', 'pf_employer_epf',
                  'esi_employer', 'slip_tds'}     # India employees only (pf_esi_applies)
 LOP_INPUTS = {'lop_days', 'present_days', 'working_days', 'paid_leave_days', 'absent_days', 'unpaid_leave_days',
@@ -143,6 +167,8 @@ SNAPSHOT_EDITABLE = [
     'late_deduct_days', 'worked_hours', 'overtime_hours', 'weekly_off_days', 'public_holidays',
     'unpaid_weekly_off_days', 'out_of_contract_days', 'paid_leave_days', 'unpaid_leave_days',
     'pf_esi_entry', 'work_from_home', 'wfh_days',
+    'leave_accrued', 'leave_availed', 'leave_closing', 'sick_availed', 'sick_closing',
+    'sick_half_availed', 'sick_half_closing',
 ]
 # typed values of these change the pay -> the payslip is recalculated
 # line field -> hr.contract field read by the Payroll salary rules
@@ -367,6 +393,26 @@ class PayrollCountryLine(models.Model):
         help="Loss of Pay backed by the records, read from Attendance and Leave at Fetch / Recalculate: "
              "Absent Without Leave + approved unpaid leave + unpaid weekly offs. For information only: Loss of Pay "
              "Days can be typed lower (Present Days then goes up by the same number of days).")
+    # Leave Balance printed on the payslip: read from Leave (hr.payslip._leave_balance_figures) at Fetch /
+    # Recalculate / opening the Consolidated Sheet, or typed in the sheet. Never changes the pay.
+    leave_balance_applies = fields.Boolean(
+        string='Leave Balance on the Payslip', readonly=True,
+        help="Off for an employee In Probation: the payslip prints no leave balance.")
+    leave_accrued = fields.Float(string='Leave Accrued', digits=(16, 2),
+                                 help="Casual Leave (India) / Annual Leave (Dubai): balance before this period's leave.")
+    leave_availed = fields.Float(string='Leave Availed', digits=(16, 2),
+                                 help="Casual Leave (India) / Annual Leave (Dubai) taken in this period.")
+    leave_closing = fields.Float(string='Leave Closing Balance', digits=(16, 2),
+                                 help="Accrued - Availed, unless typed.")
+    sick_availed = fields.Float(string='Sick Leave Availed', digits=(16, 2),
+                                help="India: Sick Leave. Dubai: Sick Leave - Full Pay.")
+    sick_entitled = fields.Float(string='Sick Leave before this Period', digits=(16, 2), readonly=True)
+    sick_closing = fields.Float(string='Sick Leave Closing Balance', digits=(16, 2),
+                                help="Dubai: Sick Leave - Full Pay left this leave year.")
+    sick_half_availed = fields.Float(string='Sick Leave - Half Pay Availed', digits=(16, 2))
+    sick_half_entitled = fields.Float(string='Sick Leave - Half Pay before this Period', digits=(16, 2), readonly=True)
+    sick_half_closing = fields.Float(string='Sick Leave - Half Pay Closing Balance', digits=(16, 2),
+                                     help="Dubai: Sick Leave - Half Pay left this leave year.")
     leave_detail_ids = fields.One2many('payroll.country.line.leave', 'line_id', string='Approved Leave')
     pending_leave_count = fields.Integer(
         string='Leave Awaiting Approval', readonly=True,
@@ -840,6 +886,9 @@ class PayrollCountryLine(models.Model):
                                     % line.employee_name)
         if 'wfh_days' in vals and not 0.0 <= float(vals['wfh_days'] or 0.0) <= WFH_DAYS:
             raise UserError(_("Work From Home Days must be between 0 and %s.") % WFH_DAYS)
+        if keys & set(LEAVE_BALANCE_KEYS):
+            for line in self.filtered(lambda l: not l.leave_balance_applies):
+                raise UserError(_("%s has no leave balance on the payslip (In Probation).") % line.employee_name)
         for line in self:
             line._check_officer()
             manual = line._manual()
@@ -963,6 +1012,12 @@ class PayrollCountryLine(models.Model):
                                  'calculated_value': line._fmt(line['calc_' + key]) if key in EDITABLE_FIGURES else False,
                                  'synced_to': (_('Employee') if SYNC_FIELDS[key][0] == 'employee' else _('Contract'))
                                  if key in synced else False})
+            for closing, (opening, availed) in LEAVE_CLOSING.items():
+                if closing not in vals and {opening, availed} & set(vals):
+                    # Accrued / Availed typed: the Closing balance follows them
+                    manual.discard(closing)
+                    line_vals[closing] = float_round(float(vals.get(opening, line[opening]) or 0.0)
+                                                     - float(vals.get(availed, line[availed]) or 0.0), 2)
             line_vals['manual_keys'] = ',' + ','.join(sorted(manual)) + ','
             ctx = {SYSTEM_CTX: True}
             if self.env.context.get(SHEET_CTX):
@@ -1177,6 +1232,7 @@ class PayrollCountryLine(models.Model):
             vals.update(line._previous_payslip_vals())
             vals.update(line._bank_vals())
             vals.update(line._attendance_vals())
+            vals.update(line._leave_balance_vals())
             manual = line._manual()
             for key in manual:
                 vals.pop(key, None)
@@ -1189,6 +1245,33 @@ class PayrollCountryLine(models.Model):
             line._refresh_bank_masks()
             if manual & CALC_KEYS:
                 line._refresh_lop_preview()
+        return True
+
+    def _leave_balance_vals(self):
+        """Leave Balance figures from Leave; typed ones are kept, and a Closing balance that was not
+        typed follows a typed Accrued / Availed."""
+        self.ensure_one()
+        line = self.sudo()
+        figures = self.env['hr.payslip']._leave_balance_figures(
+            line.employee_id, line.batch_id.date_from, line.batch_id.date_to)
+        vals = {key: figures.get(key, 0.0) for key in LEAVE_BALANCE_KEYS}
+        vals.update(leave_balance_applies=bool(figures), sick_entitled=figures.get('sick_entitled', 0.0),
+                    sick_half_entitled=figures.get('sick_half_entitled', 0.0))
+        if figures:
+            manual = line._manual()
+            for key in manual & set(LEAVE_BALANCE_KEYS):
+                vals[key] = line[key]
+            for closing, (opening, availed) in LEAVE_CLOSING.items():
+                if closing not in manual:
+                    vals[closing] = float_round(vals[opening] - vals[availed], 2)
+        return vals
+
+    def _refresh_leave_balance(self):
+        """Open payrolls: the Leave Balance columns as Leave has them now (typed values kept)."""
+        for line in self.sudo().filtered(lambda l: l.batch_id.state in EDITABLE_STATES):
+            vals = {key: value for key, value in line._leave_balance_vals().items() if line[key] != value}
+            if vals:
+                line._system_write(vals)
         return True
 
     def _effective_window(self):

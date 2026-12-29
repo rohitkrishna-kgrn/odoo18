@@ -309,3 +309,16 @@ systemctl restart odoo18      # new Python must be imported by the workers
 * Field tracking is off for sheet writes on the payroll line (no duplicate notes); Employee / Contract
   tracking is unchanged.
 * Remove from Payroll deletes the payroll line together with its chatter.
+
+## Leave Balance columns and payslip cross-check (18.0.1.69.0)
+
+* Consolidated Sheet > **Leave Balance** (after Leave Awaiting Approval), read from Leave per employee: India =
+  Accrued / Availed / Closing Casual Leave, Availed Sick Leave; Dubai = Accrued / Availed / Closing Annual Leave,
+  Availed / Closing Sick Leave - Full Pay, Availed / Closing Sick Leave - Half Pay. Refreshed by Fetch, Recalculate and opening the sheet.
+* Typed values are kept (`manual_keys`), noted in the chatter, dropped by Reset Manual Changes. A Closing balance not
+  typed itself = Accrued - Availed. They never change the pay (Paid / Unpaid Leave do) nor the balance in Leave.
+* In Probation: no leave balance on the payslip, the cells are locked.
+* The payslip of a Country Payroll prints the payroll line only: employee details, leave balance and Employer
+  Contributions (this month's, no longer the contract's full-month figures) included.
+* Last column **Payslip Same as Sheet**: "Same", or the names of the figures that differ
+  (`hr.payslip._payslip_differences`).

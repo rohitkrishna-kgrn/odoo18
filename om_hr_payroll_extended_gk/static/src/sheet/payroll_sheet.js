@@ -22,10 +22,13 @@ const LOP_SOURCES = ["working_days", "present_days", "paid_leave_days", "unpaid_
 // India, Loss of Pay Reduces the Monthly CTC: shown from Monthly CTC / days x LOP days while typing
 const LOP_CTC_KEYS = new Set(["lop_ctc_amount", "lop_adjusted_ctc"]);
 const LOP_PREVIEW = new Set(["lop_days", "paid_days", "absent_lop_days", "lop_amount"]);
+// Closing balance not typed itself = opening figure - Availed (payroll.country.line LEAVE_CLOSING)
+const LEAVE_CLOSING = { leave_closing: "leave_availed", sick_closing: "sick_availed",
+    sick_half_closing: "sick_half_availed" };
 const TOTAL_KEYS = new Set(["gross", "total_deductions", "net"]);
 const KEY_WIDTH = {
     employee_code: 100, employee_name: 210, company_name: 190, job_name: 160,
-    bank_account: 160, bank_iban: 220, payslip_ref: 130,
+    bank_account: 160, bank_iban: 220, payslip_ref: 130, payslip_check: 260,
 };
 const KIND_WIDTH = { text: 130, date: 108, days: 90, hours: 90, int: 90, bool: 90, money: 120 };
 const ROWNUM_WIDTH = 46;
@@ -145,6 +148,13 @@ export class PayrollSheet extends Component {
         if (!ed) {
             return v[key];
         }
+        if (key === "payslip_check") {
+            return _t("Save as Draft to check");
+        }
+        if (key in LEAVE_CLOSING && this.isPreview(row, key, ed)) {
+            const opening = key === "leave_closing" ? this.cellValue(row, "leave_accrued") : row.entitled[key];
+            return round2((Number(opening) || 0) - (Number(this.cellValue(row, LEAVE_CLOSING[key])) || 0));
+        }
         if (key === "paid_days") {
             return Math.max(round2(this.cellValue(row, "working_days") - this.cellValue(row, "lop_days")), 0);
         }
@@ -194,6 +204,9 @@ export class PayrollSheet extends Component {
 
     /** Unsaved figure worked out on screen from typed cells (yellow like them). */
     isPreview(row, key, ed) {
+        if (key in LEAVE_CLOSING) {
+            return LEAVE_CLOSING[key] in ed || (key === "leave_closing" && "leave_accrued" in ed);
+        }
         if (LOP_CTC_KEYS.has(key)) {
             return Boolean(row.lop_in_ctc) && ("lop_days" in ed || "total_days" in ed || this.lopFollows(ed));
         }
@@ -364,6 +377,9 @@ export class PayrollSheet extends Component {
             cls.push("o_pcs_dirty");
         }
         if (NUMERIC.has(col.kind) && Number(this.cellValue(row, col.key)) < 0) {
+            cls.push("o_pcs_neg");
+        }
+        if (col.key === "payslip_check" && !ed && !row.check_ok) {
             cls.push("o_pcs_neg");
         }
         if (col.key === "net" || col.key === "gross" || col.key === "total_deductions") {
@@ -611,6 +627,8 @@ export class PayrollSheet extends Component {
         const row = this.rows[this.state.active.r];
         if (!this.batch.editable) {
             this.notification.add(_t("This payroll can no longer be changed."), { type: "warning" });
+        } else if (col && row && col.group === "Leave Balance" && !row.leave_balance) {
+            this.notification.add(_t("In Probation: no leave balance is printed on this payslip."), { type: "warning" });
         } else if (col && row && row.readonly.includes(col.key)) {
             this.notification.add(_t("EPF, ESI and Work From Home apply to India employees only."), { type: "warning" });
         } else if (col && !col.editable && ["Attendance", "Leave"].includes(col.group)) {

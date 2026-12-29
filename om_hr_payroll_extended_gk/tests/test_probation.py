@@ -125,6 +125,7 @@ class TestProbation(CountryPayrollCase):
         self.env['leave.request'].create({
             'user_id': self.emp_ae.user_id.id, 'leave_type_id': self.sick_full.id, 'start_date': date(2039, 3, 2),
             'end_date': date(2039, 3, 4), 'state': 'approved', 'reason': 'test'})
+        batch.action_open_sheet()                 # reads Leave again
         rows = dict(slip._payslip_leave_balance())
         self.assertEqual(rows['Availed Sick Leave - Full Pay'], 3.0)
         self.assertEqual(rows['Closing Sick Leave - Full Pay'], 12.0)

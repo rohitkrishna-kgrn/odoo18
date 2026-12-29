@@ -5,7 +5,7 @@ EMPLOYEE_WATCH = {
     'name', 'employee_no', 'barcode', 'department_id', 'job_title', 'job_id', 'doj', 'work_location_id',
     'work_email', 'active', 'departure_date', 'user_id', 'bank_account_id', 'bank_account_no', 'pan_no', 'uan_pf_no', 'esi_no',
     'bank_iban_number', 'bank_route_number', 'payroll_bank_id', 'payroll_bank_name', 'payroll_bank_holder',
-    'payroll_bank_branch', 'payroll_bank_ifsc',
+    'payroll_bank_branch', 'payroll_bank_ifsc', 'probation_status',
 }
 # ... of which these change the pay (payable window, attendance / leave owner)
 EMPLOYEE_PAY = {'departure_date', 'user_id'}

@@ -13,11 +13,11 @@
         </xpath>
         <!-- Employee Details: Department under Designation -->
         <xpath expr="//div[hasclass('rkps_k')][normalize-space(text())='Designation']/.." position="after">
-            <div class="rkps_row"><div class="rkps_k">Department</div><div class="rkps_v"><span t-esc="o.sudo().employee_id.department_id.name or ''"/></div></div>
+            <div class="rkps_row"><div class="rkps_k">Department</div><div class="rkps_v"><span t-esc="details['department'] or ''"/></div></div>
         </xpath>
         <!-- Payslip Details: Work Location (the employee's Country For Leave) instead of Work Days -->
         <xpath expr="//div[hasclass('rkps_k')][normalize-space(text())='Work Days']/.." position="replace">
-            <div class="rkps_row"><div class="rkps_k">Work Location</div><div class="rkps_v"><span t-esc="o._payslip_work_location()"/></div></div>
+            <div class="rkps_row"><div class="rkps_k">Work Location</div><div class="rkps_v"><span t-esc="details['location'] or ''"/></div></div>
         </xpath>
         <!-- Leave Balance (from Leave) | Employer Contributions, under NET PAY IN WORDS -->
         <xpath expr="//div[hasclass('rkps_words')]" position="after">
@@ -72,6 +72,56 @@
             <t t-if="o.lop_in_ctc">
                 <div class="rkps_row"><div class="rkps_k">LOP Deduction</div><div class="rkps_v"><span t-esc="o.lop_ctc_amount" t-options='{"widget": "monetary", "display_currency": company.currency_id}'/></div></div>
             </t>
+        </xpath>
+    </template>
+    <!-- Payslip PDF: employer and EMPLOYEE DETAILS from the payroll line = the Consolidated Sheet
+         (hr.payslip._payslip_employee_details), not from the employee's record of the day it is printed -->
+    <template id="report_payslip_sheet_details" inherit_id="om_hr_payroll.report_payslip">
+        <xpath expr="//t[@t-set='company']" position="attributes">
+            <attribute name="t-value">o._payslip_company()</attribute>
+        </xpath>
+        <xpath expr="//t[@t-set='company']" position="after">
+            <t t-set="details" t-value="o._payslip_employee_details()"/>
+        </xpath>
+        <xpath expr="//div[hasclass('rkps_k')][normalize-space(text())='Employee No.']/following-sibling::div[1]/span" position="attributes">
+            <attribute name="t-field"/>
+            <attribute name="t-esc">details['code'] or ''</attribute>
+        </xpath>
+        <xpath expr="//div[hasclass('rkps_k')][normalize-space(text())='Employee Name']/following-sibling::div[1]/span" position="attributes">
+            <attribute name="t-field"/>
+            <attribute name="t-esc">details['name'] or ''</attribute>
+        </xpath>
+        <xpath expr="//div[hasclass('rkps_k')][normalize-space(text())='Designation']/following-sibling::div[1]/span" position="attributes">
+            <attribute name="t-field"/>
+            <attribute name="t-esc">details['job'] or ''</attribute>
+        </xpath>
+        <xpath expr="//div[hasclass('rkps_k')][normalize-space(text())='Date of Joining']/following-sibling::div[1]/span" position="attributes">
+            <attribute name="t-field"/>
+            <attribute name="t-esc">details['joining'] or ''</attribute>
+            <attribute name="t-options">{"widget": "date"}</attribute>
+        </xpath>
+        <xpath expr="//div[hasclass('rkps_k')][normalize-space(text())='PAN Number']/following-sibling::div[1]/span" position="attributes">
+            <attribute name="t-field"/>
+            <attribute name="t-esc">details['pan'] or ''</attribute>
+        </xpath>
+        <xpath expr="//div[hasclass('rkps_k')][normalize-space(text())='UAN Number (PF)']/following-sibling::div[1]/span" position="attributes">
+            <attribute name="t-field"/>
+            <attribute name="t-esc">details['uan'] or ''</attribute>
+        </xpath>
+        <xpath expr="//div[hasclass('rkps_k')][normalize-space(text())='ESI Number']/following-sibling::div[1]/span" position="attributes">
+            <attribute name="t-field"/>
+            <attribute name="t-esc">details['esi_no'] or ''</attribute>
+        </xpath>
+        <xpath expr="//div[hasclass('rkps_k')][normalize-space(text())='Bank Account No.']/following-sibling::div[1]/span" position="attributes">
+            <attribute name="t-field"/>
+            <attribute name="t-esc">details['account'] or ''</attribute>
+        </xpath>
+        <xpath expr="//div[hasclass('rkps_k')][normalize-space(text())='IBAN Number']/following-sibling::div[1]/span" position="attributes">
+            <attribute name="t-field"/>
+            <attribute name="t-esc">details['iban'] or ''</attribute>
+        </xpath>
+        <xpath expr="//div[hasclass('rkps_k')][normalize-space(text())='ESI Number']/.." position="attributes">
+            <attribute name="t-if">details['esi_no'] and any(l.code == 'ESI' and l.total for l in o.line_ids)</attribute>
         </xpath>
     </template>
 </odoo>

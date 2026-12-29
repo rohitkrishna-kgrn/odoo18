@@ -233,7 +233,8 @@ class TestFetchAndCalculation(CountryPayrollCase):
                                                                line.payslip_id.ids)[0]
         html = html.decode() if isinstance(html, bytes) else html
         self.assertNotIn('Employer ESI (Employer Contribution)', html, "not a deduction")
-        self.assertEqual(line.payslip_id._payslip_employer_contributions(), [('Employer ESI', 672.0)])
+        self.assertEqual(line.payslip_id._payslip_employer_contributions(), [('Employer ESI', 650.0)],
+                         "this month's Employer ESI, as on the Consolidated Sheet")
         contract_lo = self.emp_in_low.contract_ids[:1]
         self.assertEqual(contract_lo.employer_esi_amount, 672.0, "eligible for ESI: employer 3.25% of the CTC")
         self.assertEqual(line.payslip_id.monthly_ctc, 20672.0, "Monthly CTC = Wage + Employer ESI (no PF)")

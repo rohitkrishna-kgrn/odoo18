@@ -235,6 +235,14 @@ $pcs-font: Calibri, "Segoe UI", Carlito, Arial, sans-serif;
     .o_pcs_label.o_pcs_grp_leave {
         background: #f3e6d8;
     }
+    .o_pcs_group.o_pcs_grp_leave_balance,
+    .o_pcs_label.o_pcs_grp_leave_balance {
+        background: #f7dcc0;
+    }
+    .o_pcs_group.o_pcs_grp_cross_check,
+    .o_pcs_label.o_pcs_grp_cross_check {
+        background: #dfe3e8;
+    }
     .o_pcs_group.o_pcs_grp_employer_contributions,
     .o_pcs_label.o_pcs_grp_employer_contributions {
         background: #e0eef0;

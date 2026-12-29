@@ -13,3 +13,4 @@ from . import test_probation
 from . import test_basic_60
 from . import test_lop_ctc
 from . import test_contract_wfh
+from . import test_sheet_leave_balance

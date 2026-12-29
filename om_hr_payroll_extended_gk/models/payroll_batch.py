@@ -13,7 +13,7 @@ from odoo.tools import float_round, html_escape
 from odoo.addons.leave_management_rk.models.leave_period import leave_month_anchor, leave_month_bounds
 
 from . import tools
-from .payroll_line import EDITABLE_STATES, SHEET_COLUMNS, SHEET_CTX, SHEET_PF_ONLY, SYSTEM_CTX
+from .payroll_line import EDITABLE_STATES, LEAVE_BALANCE_KEYS, SHEET_COLUMNS, SHEET_CTX, SHEET_PF_ONLY, SYSTEM_CTX
 from .perf import scoped
 
 _logger = logging.getLogger(__name__)
@@ -499,6 +499,7 @@ class PayrollCountryBatch(models.Model):
         self._check_officer_rights()
         if self.state not in ('calculated', 'resubmit'):
             raise UserError(_("The Consolidated Sheet is available once the payroll is Calculated."))
+        self.sudo().line_ids._refresh_leave_balance()
         return {
             'type': 'ir.actions.client',
             'tag': 'payroll_country_sheet',
@@ -521,7 +522,15 @@ class PayrollCountryBatch(models.Model):
         rows = []
         for line in self.sudo().line_ids.sorted(lambda l: ((l.employee_name or '').lower(), l.id)):
             values = {}
+            different = line.payslip_id._payslip_differences() if line.payslip_id else []
+            readonly = set() if line.pf_esi_applies else set(SHEET_PF_ONLY)
+            if not line.leave_balance_applies:
+                readonly |= set(LEAVE_BALANCE_KEYS)
             for key, _label, _group, kind, _edit, _country in cols:
+                if key == 'payslip_check':
+                    values[key] = _("No payslip yet") if not line.payslip_id else (
+                        _("Different: %s", ', '.join(different)) if different else _("Same"))
+                    continue
                 value = line[key]
                 if kind in ('days', 'hours', 'money'):
                     value = float_round(value or 0.0, 2)
@@ -538,7 +547,10 @@ class PayrollCountryBatch(models.Model):
             rows.append({
                 'id': line.id,
                 'values': values,
-                'readonly': [] if line.pf_esi_applies else sorted(SHEET_PF_ONLY),
+                'readonly': sorted(readonly),
+                'leave_balance': line.leave_balance_applies,
+                'entitled': {'sick_closing': line.sick_entitled, 'sick_half_closing': line.sick_half_entitled},
+                'check_ok': bool(line.payslip_id) and not different,
                 # Loss of Pay preview on the sheet (same arithmetic as _lop_amount_preview)
                 'wage': line.contract_wage or 0.0,
                 'sick_deduction': line.sick_deduction or 0.0,

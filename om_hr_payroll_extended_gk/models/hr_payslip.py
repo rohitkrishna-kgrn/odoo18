@@ -2,10 +2,13 @@ from collections import defaultdict
 
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError
+from odoo.tools import float_compare
 
 from odoo.addons.leave_management_rk.models.leave_period import leave_month_anchor
 
 from . import tools
+from .payroll_line import (LEAVE_BALANCE_KEYS, LOP_CODES, OT_CODE, OTHER_EARN_CODE, SHEET_COLUMNS, SLIP_ALW_PARTS,
+                           SLIP_DED_PARTS, WFH_CODE)
 
 BASIC_ABOVE_PARAM = 'om_hr_payroll.india_basic_percent_above'
 
@@ -86,75 +89,136 @@ class HrPayslip(models.Model):
         row = self.env['leave.balance'].sudo().search(domain, order='date desc', limit=1)
         return row.balance if row else default
 
-    def _dubai_sick_leave_rows(self, user, anchor):
-        """Dubai: Availed + Closing rows for each Sick Leave type (Full Pay, then Half Pay). Availed = this
-        period's sick days in that pay tier (days 1-15 of the leave year full pay, 16-45 half pay, counted the
-        way Leave pays them, the old plain Sick Leave included). Closing = the type's balance row in Leave for
-        this leave month (or the latest earlier one this leave year); a month before those rows existed:
-        the tier's entitlement minus the tier days used so far this leave year."""
-        slip = self.sudo()
+    @api.model
+    def _dubai_sick_leave_figures(self, user, date_from, date_to, anchor):
+        """Dubai: Sick Leave - Full Pay (sick_*) and Sick Leave - Half Pay (sick_half_*), one 45-day pool per
+        leave year. Availed = this period's sick days in that pay tier, counted the way Leave pays them.
+        Closing = each type's balance row in Leave for this leave month (or the latest earlier one this leave
+        year); a month before those rows existed: the tier's entitlement minus its days used so far."""
         Request = self.env['leave.request'].sudo()
-        types = self.env['leave.type'].sudo().search([('sick_pay_tier', 'in', ('full', 'half'))], order='id')
-        if not types:
-            return []
-        year_start = Request._sick_leave_year_start(slip.date_to)
-        in_period = Request._dubai_sick_day_tiers(user, slip.date_from, slip.date_to)
-        to_date = Request._dubai_sick_day_tiers(user, year_start, slip.date_to)
+        types = self.env['leave.type'].sudo().search([('sick_pay_tier', 'in', ('full', 'half'))])
+        year_start = Request._sick_leave_year_start(date_to)
+        in_period = Request._dubai_sick_day_tiers(user, date_from, date_to)
+        to_date = Request._dubai_sick_day_tiers(user, year_start, date_to)
         full_limit, half_end = Request._dubai_sick_limits()
         limits = {'full': full_limit, 'half': half_end - full_limit}
-        rows = []
-        for tier in ('full', 'half'):
-            for lt in types.filtered(lambda t: t.sick_pay_tier == tier):
-                availed = sum((days for _req, _day, t, days in in_period if t == tier), 0.0)
-                used = sum(days for _req, _day, t, days in to_date if t == tier)
-                closing = self._leave_closing_balance(user, lt, anchor, since=leave_month_anchor(year_start),
-                                                      default=max(limits[tier] - used, 0.0))
-                rows += [(_('Availed %s', lt.name), availed), (_('Closing %s', lt.name), closing)]
-        return rows
+        res = {key: 0.0 for key in ('sick_availed', 'sick_closing', 'sick_half_availed', 'sick_half_closing')}
+        for lt in types:
+            tier = lt.sick_pay_tier
+            prefix = 'sick_half_' if tier == 'half' else 'sick_'
+            res[prefix + 'availed'] += sum(days for _req, _day, t, days in in_period if t == tier)
+            used = sum(days for _req, _day, t, days in to_date if t == tier)
+            res[prefix + 'closing'] += self._leave_closing_balance(user, lt, anchor, since=leave_month_anchor(year_start),
+                                                                  default=max(limits[tier] - used, 0.0))
+        return res
 
-    def _payslip_leave_balance(self):
-        """[(label, days)] of the payslip's Leave Balance box, from Leave: the accruing leave of the
-        employee's country (India: Casual Leave; Dubai: Annual Leave) - accrued (the leave month's
-        balance before this period's leave), availed in the period and the Closing balance - and the Sick
-        Leave availed (Dubai: Availed + Closing for each Sick Leave type, Full Pay and Half Pay). Availed = days of
-        approved leave in the period paid from the balance (days beyond the balance are Loss of Pay).
-        Probation Status In Probation: no leave balance at all."""
-        self.ensure_one()
-        slip = self.sudo()
-        employee = slip.employee_id
+    @api.model
+    def _leave_balance_figures(self, employee, date_from, date_to):
+        """The payslip's Leave Balance, read from Leave: the accruing leave of the employee's country (India:
+        Casual Leave; Dubai: Annual Leave) - leave_accrued (the leave month's balance before this period's
+        leave), leave_availed in the period, leave_closing - and sick_availed (Dubai: see _dubai_sick_leave_figures).
+        Availed = days of approved leave in the period paid from the balance (days beyond the balance are Loss
+        of Pay). {} when there is none: Probation Status In Probation, no user, no leave country."""
+        employee = employee.sudo()
         user, country = employee.user_id, employee.country_for_leave
-        if not user or not country or not slip.date_from or not slip.date_to:
-            return []
-        if employee.probation_status == 'in_probation':
-            return []
+        if not user or not country or not date_from or not date_to or employee.probation_status == 'in_probation':
+            return {}
         LeaveType = self.env['leave.type'].sudo()
         main = LeaveType.search([('accrual_mode', '=', 'accrue'), ('country_scope', '=', country)], limit=1)
         sick = LeaveType.search([('country_scope', '=', country), ('name', 'ilike', 'sick')])
         if not main and not sick:
-            return []
+            return {}
         lop_type = self.env.ref('leave_management_rk.leave_type_lop', raise_if_not_found=False)
         requests = self.env['leave.request'].sudo().search([
             ('user_id', '=', user.id), ('state', '=', 'approved'),
             ('leave_type_id', 'in', (main | sick).ids),
-            ('start_date', '<=', slip.date_to),
+            ('start_date', '<=', date_to),
         ])
         availed = {lt.id: 0.0 for lt in main | sick}
         for leave in requests:
             for day, paid, _unpaid in leave._paid_unpaid_units(lop_type):
-                if slip.date_from <= day <= slip.date_to:
+                if date_from <= day <= date_to:
                     availed[leave.leave_type_id.id] += paid
-        rows = []
-        anchor = leave_month_anchor(slip.date_to)
-        if main:
-            closing = self._leave_closing_balance(user, main, anchor)
-            rows += [(_('Accrued %s', main.name), closing + availed[main.id]),
-                     (_('Availed %s', main.name), availed[main.id]),
-                     (_('Closing %s', main.name), closing)]
+        anchor = leave_month_anchor(date_to)
+        closing = self._leave_closing_balance(user, main, anchor) if main else 0.0
+        main_availed = availed.get(main.id, 0.0)
+        res = {'leave_accrued': closing + main_availed, 'leave_availed': main_availed, 'leave_closing': closing}
         if country == 'dubai':
-            rows += self._dubai_sick_leave_rows(user, anchor)
-        elif sick:
-            rows.append((_('Availed Sick Leave'), sum(availed[lt.id] for lt in sick)))
-        return [(label, round(days, 2)) for label, days in rows]
+            res.update(self._dubai_sick_leave_figures(user, date_from, date_to, anchor))
+            res.update(sick_entitled=res['sick_availed'] + res['sick_closing'],
+                       sick_half_entitled=res['sick_half_availed'] + res['sick_half_closing'])
+        else:
+            res['sick_availed'] = sum(availed[lt.id] for lt in sick)
+        return {key: round(value, 2) for key, value in res.items()}
+
+    def _payslip_leave_balance(self):
+        """[(label, days)] of the payslip's Leave Balance box. A Country Payroll payslip prints its payroll
+        line's figures = the Consolidated Sheet's Leave Balance columns (read from Leave, or as typed there);
+        any other payslip reads Leave directly. The labels are the sheet's headings."""
+        self.ensure_one()
+        slip = self.sudo()
+        line = slip.country_line_id
+        if line:
+            figures = {key: line[key] for key in LEAVE_BALANCE_KEYS} if line.leave_balance_applies else {}
+        else:
+            figures = self._leave_balance_figures(slip.employee_id, slip.date_from, slip.date_to)
+        if not figures:
+            return []
+        country = 'india' if self._payslip_is_india() else 'dubai'
+        return [(label, round(figures.get(key, 0.0), 2)) for key, label, _group, _kind, _edit, scope in SHEET_COLUMNS
+                if key in LEAVE_BALANCE_KEYS and scope in (None, country)]
+
+    def _payslip_company(self):
+        """Employer on the payslip: the payroll line's company, else the employee's contract company."""
+        self.ensure_one()
+        slip = self.sudo()
+        return slip.country_line_id.company_id or slip.employee_id.contract_id.company_id
+
+    def _payslip_employee_details(self):
+        """EMPLOYEE DETAILS of the payslip: the payroll line's values (Consolidated Sheet), kept as they were
+        once approved; a payslip made outside Country Payroll reads the employee."""
+        self.ensure_one()
+        slip = self.sudo()
+        line, emp = slip.country_line_id, slip.employee_id
+        if line:
+            return {
+                'code': line.employee_code, 'name': line.employee_name, 'job': line.job_name,
+                'department': line.department_name, 'joining': line.joining_date, 'location': line.leave_country,
+                'pan': line.employee_pan, 'uan': line.employee_uan, 'esi_no': line.employee_esi_no,
+                'account': line.bank_account, 'iban': line.bank_iban,
+            }
+        return {
+            'code': emp.employee_no, 'name': emp.name, 'job': emp.job_title, 'department': emp.department_id.name,
+            'joining': emp.doj, 'location': self._payslip_work_location(), 'pan': emp.pan_no, 'uan': emp.uan_pf_no,
+            'esi_no': emp.esi_no, 'account': emp.bank_account_no or emp.bank_iban_number,
+            'iban': emp.bank_iban_number or emp.bank_account_no,
+        }
+
+    def _payslip_differences(self):
+        """Cross-check of the Consolidated Sheet: names of the figures this payslip prints that are not the
+        sheet's. Employee details, Leave Balance and Employer Contributions are printed from the payroll line
+        itself; what is compared is what the payslip holds on its own: days, Monthly CTC and salary lines."""
+        self.ensure_one()
+        slip = self.sudo()
+        line = slip.country_line_id
+        if not line:
+            return []
+        amounts = line._slip_amounts(slip)
+        printed = {key: amounts[key] for key in (
+            'basic', 'hra', 'overtime_amount', 'other_earnings', 'gross', 'lop_amount', 'epf', 'esi',
+            'wfh_deduction', *SLIP_ALW_PARTS, *SLIP_DED_PARTS)}
+        lines = slip.line_ids.filtered(lambda l: l.appears_on_payslip and round(l.total, 2))
+        printed['total_deductions'] = sum(abs(l.total) for l in lines if l.category_id.code == 'DED')
+        printed['net'] = amounts['gross'] - printed['total_deductions']
+        printed.update(working_days=slip.work_days, paid_days=slip.paid_days, lop_days=slip.lop_days,
+                       contract_ctc=slip.monthly_ctc)
+        labels = {key: label for key, label, _group, _kind, _edit, _country in SHEET_COLUMNS}
+        res = [labels[key] for key in labels if key in printed
+               and float_compare(printed[key], line[key], precision_digits=2)]
+        # a salary rule printed on the payslip that has no column on the sheet
+        known = {'HRA', 'EPF', 'ESI', OT_CODE, OTHER_EARN_CODE, WFH_CODE, *LOP_CODES,
+                 *SLIP_ALW_PARTS.values(), *SLIP_DED_PARTS.values()}
+        return res + [l.name for l in lines if l.category_id.code in ('ALW', 'DED') and l.code not in known]
 
     def _payslip_is_india(self):
         """Employer Contributions are India only: a Country Payroll payslip follows its payroll's country
@@ -166,17 +230,17 @@ class HrPayslip(models.Model):
         return slip.employee_id.country_for_leave == 'india'
 
     def _payslip_employer_contributions(self):
-        """[(label, amount)] of the payslip's Employer Contributions box: the contract's Employer
-        Contributions (Contract > Salary Information: Employer EPS / EPF / ESI; Country Payroll payslips use
-        the payroll's copy, frozen once approved). A row only with an amount; Employer ESI only when the
-        payslip deducts the Employee ESI (as the ESI row is shown)."""
+        """[(label, amount)] of the payslip's Employer Contributions box. Country Payroll payslips: the
+        Consolidated Sheet's Employer EPS / EPF / ESI of this month; any other payslip the contract's (Contract >
+        Salary Information). A row only with an amount; Employer ESI only when the payslip deducts the
+        Employee ESI (as the ESI row is shown)."""
         self.ensure_one()
         if not self._payslip_is_india():
             return []
         slip = self.sudo()
         line, contract = slip.country_line_id, slip.contract_id
         if line:
-            eps, epf, esi = line.contract_er_eps, line.contract_er_epf, line.contract_er_esi
+            eps, epf, esi = line.pf_employer_eps, line.pf_employer_epf, line.esi_employer
         else:
             eps, epf, esi = contract.employer_eps_amount, contract.employer_epf_amount, contract.employer_esi_amount
         employee_esi = any(l.code == 'ESI' and round(l.total, 2) for l in slip.line_ids)
