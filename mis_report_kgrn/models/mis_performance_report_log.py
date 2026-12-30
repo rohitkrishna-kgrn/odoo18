@@ -13,10 +13,9 @@ class MisPerformanceReportLog(models.Model):
     """Monthly Performance Scorecard run: one record per (period, generation),
     holding the generated xlsx (in Odoo, for audit) and who it was emailed to.
     Created by the ir.cron `_cron_generate_monthly_scorecard` on the 1st of
-    every month for the prior month; recipients are the members of the
-    "Performance Scorecard Recipient" group (ticked on the user form for
-    department heads and the Managing Partner) plus the "MIS HR" group,
-    both read at generation time — no one else receives this email."""
+    every month for the prior month.
+
+    The email itself (Excel + PDF) is sent by mis.monthly.report.email."""
     _name = 'mis.performance.report.log'
     _description = 'MIS Performance Scorecard — Monthly Report Log'
     _order = 'period_date desc'
@@ -43,13 +42,29 @@ class MisPerformanceReportLog(models.Model):
         previous calendar month (e.g. runs Sep 1 → covers August)."""
         today = fields.Date.context_today(self)
         period_date = today.replace(day=1) - relativedelta(months=1)
-        self._generate_scorecard(period_date)
+        Email = self.env['mis.monthly.report.email']
+        with Email._exclusive_run():
+            log, rows = self._generate_scorecard(period_date)
+            Email._store_report('scorecard', period_date, rows, log)._send_report()
+
+    @api.model
+    def _scorecard_recipients(self):
+        """Members of "Performance Scorecard Recipient" (ticked on the user
+        form for department heads and the Managing Partner) and "MIS HR"."""
+        users = self.env['res.users']
+        for xmlid in ('mis_report_kgrn.group_mis_scorecard_recipient',
+                      'mis_report_kgrn.group_mis_hr'):
+            group = self.env.ref(xmlid, raise_if_not_found=False)
+            if group:
+                users |= group.users
+        return users
 
     @api.model
     def _generate_scorecard(self, period_date):
         """Build the xlsx for `period_date` (any date within the target
-        month), save it as a log record, and email it to the configured
-        scorecard recipients."""
+        month) and save it as a log record.
+
+        Returns ``(log, rows)``."""
         performance_lines = self.env['mis.performance.line'].sudo().search(
             [('period_date', '=', period_date.replace(day=1))],
             order='department_id, employee_name',
@@ -81,65 +96,55 @@ class MisPerformanceReportLog(models.Model):
         file_data = self._render_xlsx(period_label, rows)
         filename = f"Performance_Scorecard_{period_date.strftime('%Y_%m')}.xlsx"
 
-        recipients = self.env['res.users']
-        for xmlid in ('mis_report_kgrn.group_mis_scorecard_recipient',
-                      'mis_report_kgrn.group_mis_hr'):
-            group = self.env.ref(xmlid, raise_if_not_found=False)
-            if group:
-                recipients |= group.users
-        recipients = recipients.filtered(lambda u: u.active and u.email)
-
         log = self.create({
             'period_date': period_date.replace(day=1),
             'period_label': period_label,
             'line_count': len(rows),
             'report_file': file_data,
             'report_filename': filename,
-            'recipient_ids': [(6, 0, recipients.ids)],
         })
 
-        if recipients:
-            attachment = self.env['ir.attachment'].create({
-                'name': filename,
-                'datas': file_data,
-                'res_model': 'mis.performance.report.log',
-                'res_id': log.id,
-                'mimetype': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            })
-            template = self.env.ref(
-                'mis_report_kgrn.mail_template_mis_performance_scorecard', raise_if_not_found=False)
-            if template:
-                mail_id = template.send_mail(
-                    log.id,
-                    force_send=True,
-                    email_values={
-                        'email_to': ','.join(recipients.mapped('email')),
-                        'attachment_ids': [(6, 0, [attachment.id])],
-                    },
-                )
-                mail = self.env['mail.mail'].sudo().browse(mail_id)
-                log.email_sent = mail.state == 'sent'
-                if mail.state != 'sent':
-                    _logger.warning(
-                        "MIS Performance scorecard %s: email delivery failed (state=%s): %s",
-                        period_label, mail.state, mail.failure_reason or '')
-            else:
-                _logger.warning(
-                    "MIS Performance scorecard mail template missing; skipped email for %s", period_label)
-        else:
-            _logger.info(
-                "MIS Performance scorecard %s: no recipients configured, saved in Odoo only.", period_label)
-
-        return log
+        return log, rows
 
     def _render_xlsx(self, period_label, rows):
-        """One sheet, grouped by department: a shaded department header row,
-        that department's employees underneath, a subtotal row, then the
-        next department — ending in a grand total row."""
         import xlsxwriter
 
         output = io.BytesIO()
         workbook = xlsxwriter.Workbook(output, {'in_memory': True})
+        self._write_scorecard_sheet(workbook, period_label, rows)
+        workbook.close()
+        return base64.b64encode(output.getvalue())
+
+    @api.model
+    def _group_scorecard(self, rows):
+        """Rows grouped by department, with totals: ``(groups, grand)`` where
+        each group is ``{'name', 'rows', 'totals'}``.
+
+        Aggregate achievement is summed-revenue / summed-obligation — never an
+        average of per-employee percentages, which would let a single
+        over-performer mask a department that is short."""
+        def totals(subset):
+            result = {key: sum(row[key] or 0 for row in subset) for key in (
+                'monthly_ctc', 'monthly_obligation', 'total_revenue',
+                'invoices_raised_count', 'invoices_raised_amount',
+                'payments_collected_amount')}
+            obligation = result['monthly_obligation']
+            result['achievement_pct'] = (
+                result['total_revenue'] / obligation * 100 if obligation else 0)
+            return result
+
+        grouped = {}
+        for row in rows:
+            grouped.setdefault(row['department_id'], []).append(row)
+        groups = [{'name': name, 'rows': dept_rows, 'totals': totals(dept_rows)}
+                  for name, dept_rows in grouped.items()]
+        return groups, totals(rows)
+
+    @api.model
+    def _write_scorecard_sheet(self, workbook, period_label, rows):
+        """One sheet, grouped by department: a shaded department header row,
+        that department's employees underneath, a subtotal row, then the
+        next department — ending in a grand total row."""
         sheet = workbook.add_worksheet(f'Scorecard {period_label}'[:31])
 
         fmt_header = workbook.add_format({
@@ -196,27 +201,14 @@ class MisPerformanceReportLog(models.Model):
             sheet.set_column(c, c, width)
         sheet.freeze_panes(1, 0)
 
-        grouped = {}
-        for row in rows:
-            grouped.setdefault(row['department_id'], []).append(row)
-
-        agg_keys = ('monthly_ctc', 'monthly_obligation', 'total_revenue',
-                    'invoices_raised_count', 'invoices_raised_amount',
-                    'payments_collected_amount')
-        grand_totals = {k: 0 for k in agg_keys}
+        groups, grand_totals = self._group_scorecard(rows)
         r = 1
 
-        def _pct(revenue, obligation):
-            """Aggregate achievement is summed-revenue / summed-obligation —
-            never an average of per-employee percentages, which would let a
-            single over-performer mask a department that is short."""
-            return (revenue / obligation * 100) if obligation else 0
-
-        for dept_name, dept_rows in grouped.items():
+        for group in groups:
+            dept_name, dept_totals = group['name'], group['totals']
             sheet.merge_range(r, 0, r, len(headers) - 1, dept_name, fmt_dept)
             r += 1
-            dept_totals = {k: 0 for k in agg_keys}
-            for row in dept_rows:
+            for row in group['rows']:
                 sheet.write(r, 0, row['employee_name'], fmt_text)
                 sheet.write(r, 1, row['performance_team'], fmt_text)
                 sheet.write(r, 2, row['office_location'], fmt_text)
@@ -231,8 +223,6 @@ class MisPerformanceReportLog(models.Model):
                 sheet.write_number(r, 10, row['invoices_raised_count'] or 0, fmt_int)
                 sheet.write_number(r, 11, row['invoices_raised_amount'] or 0, fmt_num)
                 sheet.write_number(r, 12, row['payments_collected_amount'] or 0, fmt_num)
-                for key in agg_keys:
-                    dept_totals[key] += row[key] or 0
                 r += 1
 
             sheet.write(r, 0, f'{dept_name} Subtotal', fmt_subtotal_label)
@@ -242,15 +232,12 @@ class MisPerformanceReportLog(models.Model):
             sheet.write_number(r, 5, dept_totals['monthly_obligation'], fmt_subtotal_num)
             sheet.write(r, 6, '', fmt_subtotal_label)
             sheet.write_number(r, 7, dept_totals['total_revenue'], fmt_subtotal_num)
-            sheet.write_number(r, 8, _pct(dept_totals['total_revenue'],
-                                          dept_totals['monthly_obligation']), fmt_subtotal_pct)
+            sheet.write_number(r, 8, dept_totals['achievement_pct'], fmt_subtotal_pct)
             sheet.write(r, 9, '', fmt_subtotal_label)
             sheet.write_number(r, 10, dept_totals['invoices_raised_count'], fmt_subtotal_num)
             sheet.write_number(r, 11, dept_totals['invoices_raised_amount'], fmt_subtotal_num)
             sheet.write_number(r, 12, dept_totals['payments_collected_amount'], fmt_subtotal_num)
             r += 1
-            for key in agg_keys:
-                grand_totals[key] += dept_totals[key]
 
         sheet.write(r, 0, 'Grand Total', fmt_total_label)
         for c in (1, 2, 3):
@@ -259,8 +246,7 @@ class MisPerformanceReportLog(models.Model):
         sheet.write_number(r, 5, grand_totals['monthly_obligation'], fmt_total_num)
         sheet.write(r, 6, '', fmt_total_label)
         sheet.write_number(r, 7, grand_totals['total_revenue'], fmt_total_num)
-        sheet.write_number(r, 8, _pct(grand_totals['total_revenue'],
-                                      grand_totals['monthly_obligation']), fmt_total_pct)
+        sheet.write_number(r, 8, grand_totals['achievement_pct'], fmt_total_pct)
         sheet.write(r, 9, '', fmt_total_label)
         sheet.write_number(r, 10, grand_totals['invoices_raised_count'], fmt_total_num)
         sheet.write_number(r, 11, grand_totals['invoices_raised_amount'], fmt_total_num)
@@ -268,7 +254,3 @@ class MisPerformanceReportLog(models.Model):
         r += 1
 
         sheet.autofilter(0, 0, r - 1, len(headers) - 1)
-
-        workbook.close()
-        output.seek(0)
-        return base64.b64encode(output.read())

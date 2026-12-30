@@ -1,6 +1,6 @@
 {
     'name': 'MIS Dashboard',
-    'version': '18.0.4.5.0',
+    'version': '18.0.4.8.0',
     'summary': 'Project-wise MIS Dashboard & Outstanding Report',
     'category': 'Project',
     'author': 'KGRN',
@@ -31,6 +31,9 @@
         'report/mis_warning_notice_report.xml',
         'views/mis_warning_notice_views.xml',
         'data/mis_warning_notice_data.xml',
+        'report/mis_monthly_report_pdf.xml',
+        'data/mis_monthly_report_email_data.xml',
+        'views/mis_monthly_report_email_views.xml',
         'views/mis_menus.xml',
         'data/mis_performance_scorecard_data.xml',
         'data/mis_coach_access_migration.xml',

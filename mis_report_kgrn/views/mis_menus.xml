@@ -121,6 +121,14 @@
         sequence="8"
         groups="mis_report_kgrn.group_mis_admin,mis_report_kgrn.group_mis_hr"/>
 
+    <menuitem
+        id="menu_mis_monthly_report_email"
+        name="Monthly Report Emails"
+        parent="menu_mis_performance_root"
+        action="mis_report_kgrn.action_mis_monthly_report_email"
+        sequence="9"
+        groups="mis_report_kgrn.group_mis_admin,mis_report_kgrn.group_mis_hr"/>
+
     <!-- Configuration (Admin only) -->
     <menuitem
         id="menu_mis_config_root"

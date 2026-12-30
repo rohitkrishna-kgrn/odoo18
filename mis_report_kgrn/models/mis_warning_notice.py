@@ -182,7 +182,47 @@ class MisWarningNotice(models.Model):
         1 Oct evaluates September)."""
         today = fields.Date.context_today(self)
         period_date = today.replace(day=1) - relativedelta(months=1)
-        return self._run_escalation(period_date)
+        Email = self.env['mis.monthly.report.email']
+        with Email._exclusive_run():
+            summary = self._run_escalation(period_date)
+            Email._store_report(
+                'warning', period_date, self._counter_rows(period_date))._send_report()
+        return summary
+
+    # ─────────────────────────────────────────────────────────────────────
+    # The monthly counter report (emailed by mis.monthly.report.email)
+    # ─────────────────────────────────────────────────────────────────────
+    @api.model
+    def _counter_rows(self, period_date):
+        """Every case the run for `period_date` evaluated: the open ones, plus
+        those the month closed because the minimum was met."""
+        period_date = period_date.replace(day=1)
+        cases = self.sudo().search([
+            '|',
+            '&', ('state', 'in', OPEN_STATES), ('period_date', '=', period_date),
+            '&', ('state', '=', 'closed'),
+                 ('closed_period_label', '=', period_date.strftime('%b %Y')),
+        ])
+        stages = dict(self._fields['stage'].selection)
+        states = dict(self._fields['state'].selection)
+        return [{
+            'reference': case.name or '',
+            'employee_name': case.employee_name or '',
+            'department': case.department_id.name or 'Unassigned',
+            'team': case.performance_team or '',
+            'office': case.office_location or '',
+            'period_label': case.period_label or '',
+            'consecutive_months': case.consecutive_months,
+            'streak_start': case.streak_start_label or '',
+            'stage': stages.get(case.stage, ''),
+            'status': states.get(case.state, ''),
+            'monthly_ctc': case.monthly_ctc,
+            'min_ctc_obligation': case.min_ctc_obligation,
+            'payments_collected': case.payments_collected,
+            'shortfall': case.shortfall,
+            'total_shortfall': case.total_shortfall,
+        } for case in cases.sorted(lambda c: (
+            c.department_id.name or 'Unassigned', -c.consecutive_months, c.employee_name or ''))]
 
     # ─────────────────────────────────────────────────────────────────────
     # The escalation engine
@@ -462,8 +502,10 @@ class MisWarningNotice(models.Model):
                 "MIS Warning Notice %s: no MIS HR / MIS Admin users to flag.", self.name)
             return
         deadline = fields.Date.context_today(self) + relativedelta(days=7)
+        # mail_activity_quick_update stops Odoo emailing each assignee about
+        # each To-Do; the monthly counter email covers them all.
         for user in hr_users:
-            self.sudo().activity_schedule(
+            self.sudo().with_context(mail_activity_quick_update=True).activity_schedule(
                 'mail.mail_activity_data_todo',
                 date_deadline=deadline,
                 summary=summary,

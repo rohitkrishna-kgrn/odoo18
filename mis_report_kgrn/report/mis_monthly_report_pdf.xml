@@ -1,0 +1,181 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+
+    <record id="paperformat_mis_monthly_landscape" model="report.paperformat">
+        <field name="name">MIS Monthly Reports (A4 landscape)</field>
+        <field name="format">A4</field>
+        <field name="orientation">Landscape</field>
+        <!-- The running logo header starts at margin_top - header_spacing and
+             must end above margin_top, or it covers the body. -->
+        <field name="margin_top">24</field>
+        <field name="margin_bottom">14</field>
+        <field name="margin_left">8</field>
+        <field name="margin_right">8</field>
+        <field name="header_line" eval="False"/>
+        <field name="header_spacing">20</field>
+        <field name="dpi">90</field>
+    </record>
+
+    <record id="action_report_mis_monthly_scorecard" model="ir.actions.report">
+        <field name="name">Performance Scorecard</field>
+        <field name="model">mis.monthly.report.email</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">mis_report_kgrn.report_mis_monthly_scorecard</field>
+        <field name="report_file">mis_report_kgrn.report_mis_monthly_scorecard</field>
+        <field name="paperformat_id" ref="paperformat_mis_monthly_landscape"/>
+    </record>
+
+    <record id="action_report_mis_monthly_warnings" model="ir.actions.report">
+        <field name="name">Performance Warning Notice Counter</field>
+        <field name="model">mis.monthly.report.email</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">mis_report_kgrn.report_mis_monthly_warnings</field>
+        <field name="report_file">mis_report_kgrn.report_mis_monthly_warnings</field>
+        <field name="paperformat_id" ref="paperformat_mis_monthly_landscape"/>
+    </record>
+
+    <!-- Shared page: KGRN logo at the top right of every page, title bar,
+         styles, page-number footer. -->
+    <template id="mis_monthly_report_page">
+        <t t-call="web.html_container">
+            <div class="header" style="text-align:right;">
+                <img t-att-src="doc._logo_data_uri()" alt="KGRN Chartered Accountants" style="height:62px;"/>
+            </div>
+            <div class="article">
+                <style>
+                    .mis_r { font-family: 'DejaVu Sans', Arial, sans-serif; font-size: 9px; color: #333; }
+                    .mis_r .mis_title { background: #714B67; color: #fff; padding: 10px 14px; margin-bottom: 10px; }
+                    .mis_r .mis_title b { font-size: 15px; }
+                    .mis_r table { width: 100%; border-collapse: collapse; }
+                    .mis_r thead { display: table-header-group; }
+                    .mis_r tr { page-break-inside: avoid; }
+                    .mis_r th { background: #714B67; color: #fff; border: 1px solid #bbb; padding: 4px; vertical-align: middle; }
+                    .mis_r td { border: 1px solid #ccc; padding: 3px 4px; vertical-align: middle; }
+                    .mis_r .n { text-align: right; white-space: nowrap; }
+                    .mis_r .c { text-align: center; }
+                    .mis_r .mis_dept td { background: #d9d2e9; font-weight: bold; }
+                    .mis_r .mis_sub td { background: #f3f0f7; font-weight: bold; }
+                    .mis_r .mis_total td { background: #e9ecef; font-weight: bold; }
+                    .mis_r .mis_green { background: #c6efce; color: #006100; font-weight: bold; }
+                    .mis_r .mis_amber { background: #ffeb9c; color: #9c6500; font-weight: bold; }
+                    .mis_r .mis_red { background: #ffc7ce; color: #9c0006; font-weight: bold; }
+                </style>
+                <div class="page mis_r">
+                    <div class="mis_title">
+                        <b><t t-out="title"/> — <t t-out="doc.period_label"/></b><br/>
+                        <t t-out="subtitle"/>
+                    </div>
+                    <t t-out="0"/>
+                </div>
+            </div>
+            <div class="footer" style="font-family:'DejaVu Sans',Arial,sans-serif;font-size:9px;color:#777;text-align:right;">
+                Page <span class="page"/> of <span class="topage"/>
+            </div>
+        </t>
+    </template>
+
+    <template id="report_mis_monthly_scorecard">
+        <t t-foreach="docs" t-as="doc">
+            <t t-set="title" t-value="'Performance Scorecard'"/>
+            <t t-set="subtitle" t-value="'%s team member(s) • all amounts in AED' % doc.line_count"/>
+            <t t-set="result" t-value="doc._scorecard_groups()"/>
+            <t t-set="money" t-value="lambda v: '{:,.2f}'.format(v or 0)"/>
+            <t t-set="rag" t-value="{'Green': 'mis_green', 'Amber': 'mis_amber', 'Red': 'mis_red'}"/>
+            <t t-call="mis_report_kgrn.mis_monthly_report_page">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Employee</th><th>Team</th><th>Office</th>
+                            <th class="n">Monthly CTC</th><th class="n">Minimum<br/>Obligation</th>
+                            <th>Ramp-up Stage</th><th class="n">Revenue / Work<br/>Completed</th>
+                            <th class="n">Achieve-<br/>ment %</th><th class="c">Status</th>
+                            <th class="n">Invoices<br/>(No.)</th><th class="n">Invoices<br/>Raised</th>
+                            <th class="n">Payments<br/>Collected</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <t t-foreach="result[0]" t-as="group">
+                            <tr class="mis_dept"><td colspan="12" t-out="group['name']"/></tr>
+                            <tr t-foreach="group['rows']" t-as="row">
+                                <td t-out="row['employee_name']"/>
+                                <td t-out="row['performance_team']"/>
+                                <td t-out="row['office_location']"/>
+                                <td class="n" t-out="money(row['monthly_ctc'])"/>
+                                <td class="n" t-out="money(row['monthly_obligation'])"/>
+                                <td t-out="row['ramp_stage'] or ''"/>
+                                <td class="n" t-out="money(row['total_revenue'])"/>
+                                <td class="n" t-out="'{:.1f}%'.format(row['achievement_pct'] or 0)"/>
+                                <td t-attf-class="c {{ rag.get(row['rag_status'], '') }}" t-out="row['rag_status'] or 'N/A'"/>
+                                <td class="n" t-out="int(row['invoices_raised_count'] or 0)"/>
+                                <td class="n" t-out="money(row['invoices_raised_amount'])"/>
+                                <td class="n" t-out="money(row['payments_collected_amount'])"/>
+                            </tr>
+                            <t t-set="label" t-value="group['name'] + ' Subtotal'"/>
+                            <t t-set="totals" t-value="group['totals']"/>
+                            <t t-set="css" t-value="'mis_sub'"/>
+                            <t t-call="mis_report_kgrn.mis_monthly_scorecard_totals"/>
+                        </t>
+                        <t t-set="label" t-value="'Grand Total'"/>
+                        <t t-set="totals" t-value="result[1]"/>
+                        <t t-set="css" t-value="'mis_total'"/>
+                        <t t-call="mis_report_kgrn.mis_monthly_scorecard_totals"/>
+                    </tbody>
+                </table>
+            </t>
+        </t>
+    </template>
+
+    <template id="mis_monthly_scorecard_totals">
+        <tr t-att-class="css">
+            <td colspan="3" t-out="label"/>
+            <td class="n" t-out="money(totals['monthly_ctc'])"/>
+            <td class="n" t-out="money(totals['monthly_obligation'])"/>
+            <td/>
+            <td class="n" t-out="money(totals['total_revenue'])"/>
+            <td class="n" t-out="'{:.1f}%'.format(totals['achievement_pct'])"/>
+            <td/>
+            <td class="n" t-out="int(totals['invoices_raised_count'])"/>
+            <td class="n" t-out="money(totals['invoices_raised_amount'])"/>
+            <td class="n" t-out="money(totals['payments_collected_amount'])"/>
+        </tr>
+    </template>
+
+    <template id="report_mis_monthly_warnings">
+        <t t-foreach="docs" t-as="doc">
+            <t t-set="title" t-value="'Performance Warning Notice Counter'"/>
+            <t t-set="subtitle" t-value="'%s escalation case(s) • Policy HR-PMS-001 • all amounts in AED' % doc.line_count"/>
+            <t t-set="money" t-value="lambda v: '{:,.2f}'.format(v or 0)"/>
+            <t t-call="mis_report_kgrn.mis_monthly_report_page">
+                <p t-if="not doc.report_data">No escalations for this month.</p>
+                <table t-else="">
+                    <thead>
+                        <tr>
+                            <th>Reference</th><th>Employee</th><th>Department</th><th>Office</th>
+                            <th class="c">Months<br/>Below Min.</th><th>Since</th><th>Latest</th>
+                            <th>Status</th><th class="n">Minimum<br/>Obligation</th>
+                            <th class="n">Payment<br/>Collected</th><th class="n">Shortfall</th>
+                            <th class="n">Cumulative<br/>Shortfall</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr t-foreach="doc.report_data" t-as="row">
+                            <td style="white-space:nowrap;" t-out="row['reference']"/>
+                            <td t-out="row['employee_name']"/>
+                            <td t-out="row['department']"/>
+                            <td t-out="row['office']"/>
+                            <td class="c" t-out="row['consecutive_months']"/>
+                            <td style="white-space:nowrap;" t-out="row['streak_start']"/>
+                            <td style="white-space:nowrap;" t-out="row['period_label']"/>
+                            <td t-out="row['status']"/>
+                            <td class="n" t-out="money(row['min_ctc_obligation'])"/>
+                            <td class="n" t-out="money(row['payments_collected'])"/>
+                            <td class="n" t-out="money(row['shortfall'])"/>
+                            <td class="n" t-out="money(row['total_shortfall'])"/>
+                        </tr>
+                    </tbody>
+                </table>
+            </t>
+        </t>
+    </template>
+
+</odoo>

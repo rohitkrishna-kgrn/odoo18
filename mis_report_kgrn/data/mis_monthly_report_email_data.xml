@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+    <data noupdate="1">
+
+        <record id="mail_template_mis_monthly_scorecard" model="mail.template">
+            <field name="name">MIS Performance Scorecard (Monthly Email)</field>
+            <field name="model_id" ref="model_mis_monthly_report_email"/>
+            <field name="subject">MIS Performance Scorecard — {{ object.period_label }}</field>
+            <field name="email_from">{{ user.company_id.email_formatted or user.email_formatted }}</field>
+            <field name="body_html" type="html">
+                <div style="font-family: Arial, sans-serif; font-size: 13px; color: #333;">
+                    <p>Dear Team,</p>
+                    <p>
+                        Please find attached the Performance Scorecard for
+                        <strong t-out="object.period_label"/>, in Excel and PDF. It covers
+                        <t t-out="object.line_count"/> team member(s): work completed,
+                        invoices raised and payments collected.
+                    </p>
+                    <p>This report is generated automatically every month for the prior month.</p>
+                    <p>Regards,<br/>MIS Dashboard (Automated)</p>
+                </div>
+            </field>
+            <field name="auto_delete" eval="False"/>
+        </record>
+
+        <record id="mail_template_mis_monthly_warnings" model="mail.template">
+            <field name="name">MIS Performance Warning Notice Counter (Monthly Email)</field>
+            <field name="model_id" ref="model_mis_monthly_report_email"/>
+            <field name="subject">MIS Performance Warning Notice Counter — {{ object.period_label }}</field>
+            <field name="email_from">{{ user.company_id.email_formatted or user.email_formatted }}</field>
+            <field name="body_html" type="html">
+                <div style="font-family: Arial, sans-serif; font-size: 13px; color: #333;">
+                    <p>Dear Team,</p>
+                    <p>
+                        Please find attached the Performance Warning Notice Counter for
+                        <strong t-out="object.period_label"/> (PDF). It lists
+                        <t t-out="object.line_count"/> escalation case(s) for
+                        consecutive months below the minimum obligation.
+                    </p>
+                    <p>This report is generated automatically every month for the prior month.</p>
+                    <p>Regards,<br/>MIS Dashboard (Automated)</p>
+                </div>
+            </field>
+            <field name="auto_delete" eval="False"/>
+        </record>
+
+    </data>
+</odoo>

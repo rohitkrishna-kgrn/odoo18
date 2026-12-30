@@ -27,6 +27,8 @@ The behaviours worth guarding:
     the scorecard itself.
 """
 
+import base64
+
 from dateutil.relativedelta import relativedelta
 
 from odoo import fields
@@ -160,7 +162,7 @@ class TestRevenueAllocation(TransactionCase):
             'partner_id': self.partner.id,
             'invoice_date': date or self.today,
             # account_extended_rk refuses to post one without this
-            'ar_responsible_id': self.user_a.id,
+            'ar_responsible_ids': [(6, 0, self.user_a.ids)],
             'invoice_line_ids': [(0, 0, {
                 'product_id': self.product.id,
                 'quantity': 1,
@@ -195,6 +197,16 @@ class TestRevenueAllocation(TransactionCase):
         stage = self.env['project.project.stage'].search(
             [('name', '=', 'Done')], limit=1)
         self.assertTrue(stage, "this database has no 'Done' project stage")
+        project.write({
+            # project_closure_invoice_gate_rk will not close a project until
+            # its invoicing is confirmed, and checks that before saving the
+            # stage; the split does not read these fields
+            'closure_invoice_type': 'group_company',
+            'closure_group_invoice_number': 'ALLOC-TEST',
+            'closure_group_invoice_date': self.today,
+            'closure_group_invoice_value': PRICE,
+            'closure_group_invoice_document': base64.b64encode(b'test'),
+        })
         project.write({
             'stage_id': stage.id,
             'completed_date': done_on or (
