@@ -5,3 +5,4 @@ access_project_reminder_line_manager,project.reminder.line Project Manager,model
 access_project_reminder_line_user,project.reminder.line Project User,model_project_reminder_line,project.group_project_user,1,0,0,0
 access_project_reminder_wizard_user,project.reminder.wizard All Users,model_project_reminder_wizard,base.group_user,1,1,1,1
 access_project_reminder_wizard_line_user,project.reminder.wizard.line All Users,model_project_reminder_wizard_line,base.group_user,1,1,1,1
+access_project_reminder_digest_system,project.reminder.digest Administrator,model_project_reminder_digest,base.group_system,1,0,0,0

@@ -29,4 +29,13 @@
         groups="project.group_project_manager"
     />
 
+    <menuitem
+        id="menu_project_reminder_digests"
+        name="Daily Reminder Emails"
+        parent="menu_project_reminders_root"
+        action="action_project_reminder_digest"
+        sequence="30"
+        groups="base.group_system"
+    />
+
 </odoo>

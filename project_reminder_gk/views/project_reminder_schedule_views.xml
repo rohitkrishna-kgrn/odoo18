@@ -152,7 +152,7 @@
         <field name="name">project.reminder.line.list</field>
         <field name="model">project.reminder.line</field>
         <field name="arch" type="xml">
-            <list string="Reminder Lines"
+            <list string="Reminder Lines" create="0"
                 decoration-success="state == 'completed'"
                 decoration-warning="state == 'upcoming'"
                 decoration-primary="state == 'notification_sent'"
@@ -183,7 +183,7 @@
         <field name="name">project.reminder.line.form</field>
         <field name="model">project.reminder.line</field>
         <field name="arch" type="xml">
-            <form string="Reminder Line">
+            <form string="Reminder Line" create="0" duplicate="0">
                 <header>
                     <button name="action_complete" type="object"
                         string="Mark Completed" class="btn-primary"
@@ -229,7 +229,7 @@
         <field name="name">project.reminder.line.calendar</field>
         <field name="model">project.reminder.line</field>
         <field name="arch" type="xml">
-            <calendar string="Reminders Calendar" date_start="reminder_date"
+            <calendar string="Reminders Calendar" create="0" date_start="reminder_date"
                 color="color" mode="month" quick_create="False">
                 <field name="project_id"/>
                 <field name="reminder_type"/>

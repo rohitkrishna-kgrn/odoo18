@@ -93,7 +93,7 @@ The following Odoo modules must be installed before installing Project Reminder:
 2. Restart the Odoo server.
 3. In Odoo, go to **Settings → Apps** and click **Update Apps List**.
 4. Search for **Project Reminder** and click **Install**.
-5. The five automated cron jobs and two email templates are created automatically on installation.
+5. The five automated cron jobs and email template are created automatically on installation.
 
 ---
 
@@ -347,46 +347,27 @@ The schedule state is automatically derived from the combined states of its acti
 
 ## 8. Automated Email Notifications
 
-Project Reminder sends three types of automated emails. All emails are stored in Odoo's mail queue with **Auto Delete disabled**, so they remain in the system for audit purposes.
+Project Reminder sends three automated emails. All emails are stored in Odoo's mail queue with **Auto Delete disabled**, so they remain in the system for audit purposes.
 
-### 8.1 Upcoming Reminder Email (2 Days Before)
+### 8.1 Daily Reminder Emails
 
-| Attribute | Value |
-|---|---|
-| **When** | 2 days before the Reminder Date (10:30 UAE / 06:30 UTC) |
-| **Recipient** | Project Manager assigned to the project |
-| **Subject** | `Upcoming Reminder - {Project Name} – {Period Label}` |
-| **Trigger** | `upcoming_mail_sent = False` AND `reminder_date = today + 2 days` AND state in (Scheduled, Upcoming) |
-| **Idempotent** | Yes — the `upcoming_mail_sent` flag prevents duplicate sends |
+Each daily scheduled action sends a Project Manager at most one email a day, with one PDF listing all of their projects.
 
-**Email Content Includes:**
-- Project name
-- Customer name
-- Sale Order number
-- Reminder Type
-- Period (e.g., Q2 2026)
-- Reminder Date
-- Remarks (if any)
+| Scheduled action | UAE / UTC | The PDF lists |
+|---|---|---|
+| **Daily Status Update** | 10:00 / 06:00 | Reminders moved to Upcoming or marked Completed today |
+| **Upcoming Reminder Notification** | 10:30 / 06:30 | Reminders due within the next 2 days, not yet notified |
+| **Due Today Reminder Notification** | 11:00 / 07:00 | Reminders due today, not yet notified |
 
-After a successful send, the chatter on the parent schedule is updated with a log note.
+The subject is `Project Reminders: {Scheduled Action} - {Date}`. A manager with nothing to report gets no email.
+
+Each row shows Project, Customer, Sale Order, Reminder Type, Period, Reminder Date, Status and Remarks. The customer comes from the project, or from the sale order when the project has none.
+
+Once the email has left, the lines are ticked as sent, due-today lines move to **Notification Sent**, and a note is logged on each schedule. An upcoming reminder added after the day's email waits for the next day's. Administrators can see every email and its PDF under **Project → Reminders → Daily Reminder Emails**.
 
 ---
 
-### 8.2 Due Today Reminder Email
-
-| Attribute | Value |
-|---|---|
-| **When** | On the actual Reminder Date (11:00 UAE / 07:00 UTC) |
-| **Recipient** | Project Manager assigned to the project |
-| **Subject** | `Reminder Due Today - {Project Name} – {Period Label}` |
-| **Trigger** | `due_today_mail_sent = False` AND `reminder_date = today` AND state in (Scheduled, Upcoming) |
-| **Idempotent** | Yes — the `due_today_mail_sent` flag prevents duplicate sends |
-
-**Effect on Line State:** After a successful due-today email, the reminder line is automatically moved to **Notification Sent** status. This ensures the line remains visible and actionable until a human confirms the obligation has been met.
-
----
-
-### 8.3 Monthly PM Summary Email
+### 8.2 Monthly PM Summary Email
 
 | Attribute | Value |
 |---|---|
@@ -399,7 +380,7 @@ Each Project Manager receives a personalised email listing only their own projec
 
 ---
 
-### 8.4 Monthly Approver Summary Email
+### 8.3 Monthly Approver Summary Email
 
 | Attribute | Value |
 |---|---|
@@ -426,11 +407,11 @@ All five cron jobs are created automatically on module installation and are acti
 
 ### Execution Order (Daily)
 
-The three daily crons fire in sequence to ensure correct state before notifications go out:
+1. **Daily Status Update**: updates the statuses and emails the changes.
+2. **Upcoming Reminder Notification**: emails the reminders due within 2 days.
+3. **Due Today Reminder Notification**: emails the reminders due today and moves them to Notification Sent.
 
-1. **Daily Status Update** — Transitions line states based on date (most important; runs first).
-2. **Upcoming Reminder Notification** — Sends the 2-day advance email.
-3. **Due Today Reminder Notification** — Sends the due-date email and promotes lines to Notification Sent.
+Each also retries emails the mail server refused earlier that day. Running one by hand again never sends its email twice.
 
 > **To manually trigger a cron:** Go to **Settings → Technical → Scheduled Actions**, find the job, and click **Run Manually**.
 
@@ -581,7 +562,7 @@ The **Add Reminder** smart button is hidden when `is_closed_stage = True`. A pro
 
 ### 13.4 Idempotent Email Sending
 
-Both the upcoming email and the due-today email use boolean guard fields (`upcoming_mail_sent`, `due_today_mail_sent`) to ensure they are sent exactly once, even if the cron fires multiple times or is run manually. Failed sends (e.g., mail server error) leave the flag as `False`, so the cron will retry on the next run.
+`project.reminder.digest` holds one record per day, scheduled action and email address, saved before the email is sent, so a repeated or overlapping run cannot send twice. `upcoming_mail_sent` and `due_today_mail_sent` are ticked only once the email has left. A refused email is retried by the later jobs that day; an upcoming reminder still not sent is listed again the next day.
 
 ### 13.5 Schedule State Derivation
 

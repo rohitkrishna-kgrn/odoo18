@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- Keep (margin_top - header_spacing) above the header's height, or the
+         header covers the first lines of every page. -->
+    <record id="paperformat_project_reminder_digest" model="report.paperformat">
+        <field name="name">Project Reminders (A4 landscape)</field>
+        <field name="format">A4</field>
+        <field name="orientation">Landscape</field>
+        <field name="margin_top">20</field>
+        <field name="margin_bottom">14</field>
+        <field name="margin_left">8</field>
+        <field name="margin_right">8</field>
+        <field name="header_line" eval="False"/>
+        <field name="header_spacing">9</field>
+        <field name="dpi">90</field>
+    </record>
+
+    <record id="action_report_project_reminder_digest" model="ir.actions.report">
+        <field name="name">Project Reminders</field>
+        <field name="model">project.reminder.digest</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">project_reminder_gk.report_project_reminder_digest</field>
+        <field name="report_file">project_reminder_gk.report_project_reminder_digest</field>
+        <field name="paperformat_id" ref="paperformat_project_reminder_digest"/>
+    </record>
+
+    <template id="report_project_reminder_digest">
+        <t t-call="web.html_container">
+            <t t-foreach="docs" t-as="doc">
+                <div class="header" style="font-family:'DejaVu Sans',Arial,sans-serif;font-size:10px;color:#555;">
+                    <table style="width:100%;border:0;border-bottom:2px solid #1a3c6e;">
+                        <tr>
+                            <td style="border:0;padding:0 0 4px 0;font-size:14px;font-weight:bold;color:#1a3c6e;">Project Reminders: <t t-out="doc._title()"/> - <t t-out="doc.date.strftime('%d %b %Y')"/></td>
+                            <td style="border:0;padding:0 0 4px 0;text-align:right;">Generated on <t t-out="doc._generated_on()"/></td>
+                        </tr>
+                    </table>
+                </div>
+                <div class="article">
+                    <style>
+                        .pr_r { font-family: 'DejaVu Sans', Arial, sans-serif; font-size: 9px; color: #333; }
+                        .pr_r table { width: 100%; border-collapse: collapse; table-layout: fixed; margin-bottom: 14px; }
+                        .pr_r thead { display: table-header-group; }
+                        .pr_r tr { page-break-inside: avoid; }
+                        .pr_r th { background: #1a3c6e; color: #fff; border: 1px solid #bbb; padding: 5px 4px; text-align: left; vertical-align: middle; }
+                        .pr_r td { border: 1px solid #ccc; padding: 4px; vertical-align: top; word-wrap: break-word; }
+                        .pr_r .c { text-align: center; }
+                        .pr_r .pr_title { font-size: 12px; font-weight: bold; color: #1a3c6e; margin: 0 0 5px 0; page-break-after: avoid; }
+                        .pr_r .pr_red { background: #ffc7ce; color: #9c0006; font-weight: bold; }
+                        .pr_r .pr_amber { background: #ffeb9c; color: #9c6500; font-weight: bold; }
+                        .pr_r .pr_green { background: #c6efce; color: #006100; font-weight: bold; }
+                    </style>
+                    <div class="page pr_r">
+                        <div style="margin-bottom:10px;">
+                            Project Manager: <b t-out="doc.user_id.name"/>
+                            &#160;|&#160; <t t-out="doc.line_count"/> reminder(s)
+                        </div>
+                        <t t-foreach="doc._report_sections()" t-as="section">
+                            <div class="pr_title"><t t-out="section['title']"/> (<t t-out="len(section['rows'])"/>)</div>
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th class="c" style="width:3%;">#</th>
+                                        <th style="width:23%;">Project</th>
+                                        <th style="width:21%;">Customer</th>
+                                        <th style="width:8%;">Sale Order</th>
+                                        <th style="width:10%;">Reminder Type</th>
+                                        <th style="width:9%;">Period</th>
+                                        <th class="c" style="width:8%;">Reminder Date</th>
+                                        <th class="c" style="width:7%;">Status</th>
+                                        <th style="width:11%;">Remarks</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr t-foreach="section['rows']" t-as="row">
+                                        <td class="c" t-out="row_index + 1"/>
+                                        <td t-out="row['project']"/>
+                                        <td t-out="row['customer']"/>
+                                        <td t-out="row['order']"/>
+                                        <td t-out="row['type']"/>
+                                        <td t-out="row['period']"/>
+                                        <td class="c" t-out="row['date']"/>
+                                        <td t-attf-class="c pr_{{ section['css'] }}" t-out="row['status']"/>
+                                        <td t-out="row['remarks']"/>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </t>
+                    </div>
+                </div>
+                <div class="footer" style="font-family:'DejaVu Sans',Arial,sans-serif;font-size:9px;color:#777;text-align:right;">
+                    Page <span class="page"/> of <span class="topage"/>
+                </div>
+            </t>
+        </t>
+    </template>
+
+</odoo>

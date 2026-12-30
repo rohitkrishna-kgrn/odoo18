@@ -1,10 +1,7 @@
-import logging
 from datetime import timedelta
 
 from odoo import models, fields, api, _
 from odoo.exceptions import ValidationError
-
-_logger = logging.getLogger(__name__)
 
 _STATE_PRIORITY = {
     'upcoming': 1,
@@ -142,13 +139,30 @@ class ProjectReminderSchedule(models.Model):
                 if schedule.state != 'scheduled':
                     schedule.state = 'scheduled'
 
-    # ── Cron: Status Update ──────────────────────────────────────────────────
+    # ── Daily crons ──────────────────────────────────────────────────────────
+    # Each sends a Project Manager one email a day, see project.reminder.digest.
 
     @api.model
     def _cron_update_statuses(self):
-        """Daily: transition line states based on reminder_date vs. today."""
+        self.env['project.reminder.digest'].sudo()._run_action('status')
+
+    @api.model
+    def _cron_upcoming_reminder_notification(self):
+        self.env['project.reminder.digest'].sudo()._run_action('upcoming')
+
+    @api.model
+    def _cron_due_today_reminder_notification(self):
+        self.env['project.reminder.digest'].sudo()._run_action('due')
+
+    @api.model
+    def _update_statuses(self):
+        """Transition line states based on reminder_date vs. today.
+
+        Returns the lines whose status changed.
+        """
         today = fields.Date.today()
         upcoming_threshold = today + timedelta(days=2)
+        changed = self.env['project.reminder.line']
 
         # Transition scheduled/upcoming/notification_sent lines by date
         lines = self.env['project.reminder.line'].search([
@@ -160,9 +174,11 @@ class ProjectReminderSchedule(models.Model):
             if line.reminder_date < today:
                 # Reminder date has passed — mark completed
                 line.with_context(skip_state_recompute=True).write({'state': 'completed'})
+                changed |= line
             elif line.reminder_date <= upcoming_threshold and line.state == 'scheduled':
                 # Within 2-day window — elevate to upcoming
                 line.with_context(skip_state_recompute=True).write({'state': 'upcoming'})
+                changed |= line
 
         # Reflect line state changes back to parent schedules
         for schedule in self.search([('state', 'in', ['draft', 'scheduled', 'upcoming', 'notification_sent'])]):
@@ -176,153 +192,7 @@ class ProjectReminderSchedule(models.Model):
                 schedule.state = 'upcoming'
             elif 'notification_sent' in states:
                 schedule.state = 'notification_sent'
-
-    # ── Cron: Upcoming Reminder Notification ─────────────────────────────────
-
-    @api.model
-    def _cron_upcoming_reminder_notification(self):
-        """Daily: send 'Upcoming Reminder' email exactly 2 days before reminder_date.
-
-        Idempotent — upcoming_mail_sent flag prevents duplicate sends on the
-        same day or if the cron fires more than once.
-        """
-        target_date = fields.Date.today() + timedelta(days=2)
-        lines = self.env['project.reminder.line'].search([
-            ('reminder_date', '=', target_date),
-            ('state', 'in', ['scheduled', 'upcoming']),
-            ('upcoming_mail_sent', '=', False),
-        ])
-        if not lines:
-            _logger.info('Upcoming Reminder Notification: no lines due on %s', target_date)
-            return
-
-        template = self.env.ref(
-            'project_reminder_gk.email_template_individual_reminder',
-            raise_if_not_found=False,
-        )
-        if not template:
-            _logger.warning('Upcoming Reminder Notification: email template not found — skipping.')
-            return
-
-        sent_count = 0
-        for line in lines:
-            if not line.project_manager_id or not line.project_manager_id.email:
-                _logger.warning(
-                    'Upcoming Reminder: line %s has no project manager email — skipped.', line.id
-                )
-                continue
-            try:
-                rendered = template._generate_template(
-                    [line.id], ['subject', 'body_html', 'email_from', 'email_to']
-                )
-                vals = rendered[line.id]
-                mail = self.env['mail.mail'].sudo().create({
-                    'subject': vals.get('subject', ''),
-                    'body_html': vals.get('body_html', ''),
-                    'email_from': vals.get('email_from', ''),
-                    'email_to': vals.get('email_to', ''),
-                    'auto_delete': False,
-                })
-                mail.sudo().send(raise_exception=True)
-                line.upcoming_mail_sent = True
-                sent_count += 1
-                # Log in parent schedule chatter
-                line.schedule_id.message_post(
-                    body=_(
-                        "Upcoming reminder email sent to <b>%s</b> for <b>%s</b> "
-                        "(due on %s)."
-                    ) % (
-                        line.project_manager_id.name,
-                        line.project_id.name,
-                        line.reminder_date.strftime('%d-%b-%Y'),
-                    )
-                )
-            except Exception as exc:
-                _logger.error(
-                    'Upcoming Reminder: failed to send email for line %s — %s', line.id, exc
-                )
-
-        _logger.info(
-            'Upcoming Reminder Notification: %d/%d email(s) sent for date %s.',
-            sent_count, len(lines), target_date,
-        )
-
-    # ── Cron: Due Today Reminder Notification ────────────────────────────────
-
-    @api.model
-    def _cron_due_today_reminder_notification(self):
-        """Daily: send 'Due Today' email on the actual reminder_date.
-
-        After a successful send the line status is promoted to
-        'notification_sent' and due_today_mail_sent is set to True.
-        Idempotent — due_today_mail_sent flag prevents duplicate sends.
-        """
-        today = fields.Date.today()
-        lines = self.env['project.reminder.line'].search([
-            ('reminder_date', '=', today),
-            ('state', 'in', ['scheduled', 'upcoming']),
-            ('due_today_mail_sent', '=', False),
-        ])
-        if not lines:
-            _logger.info('Due Today Reminder Notification: no lines due on %s', today)
-            return
-
-        template = self.env.ref(
-            'project_reminder_gk.email_template_due_reminder',
-            raise_if_not_found=False,
-        )
-        if not template:
-            _logger.warning('Due Today Reminder Notification: email template not found — skipping.')
-            return
-
-        sent_count = 0
-        for line in lines:
-            if not line.project_manager_id or not line.project_manager_id.email:
-                _logger.warning(
-                    'Due Today Reminder: line %s has no project manager email — skipped.', line.id
-                )
-                continue
-            try:
-                rendered = template._generate_template(
-                    [line.id], ['subject', 'body_html', 'email_from', 'email_to']
-                )
-                vals = rendered[line.id]
-                mail = self.env['mail.mail'].sudo().create({
-                    'subject': vals.get('subject', ''),
-                    'body_html': vals.get('body_html', ''),
-                    'email_from': vals.get('email_from', ''),
-                    'email_to': vals.get('email_to', ''),
-                    'auto_delete': False,
-                })
-                mail.sudo().send(raise_exception=True)
-                # Mark sent and elevate line status to notification_sent
-                line.write({
-                    'due_today_mail_sent': True,
-                    'state': 'notification_sent',
-                })
-                sent_count += 1
-                # Log in parent schedule chatter
-                line.schedule_id.message_post(
-                    body=_(
-                        "Due Today reminder email sent to <b>%s</b> for <b>%s</b> "
-                        "(reminder date: %s). Status updated to <b>Notification Sent</b>."
-                    ) % (
-                        line.project_manager_id.name,
-                        line.project_id.name,
-                        line.reminder_date.strftime('%d-%b-%Y'),
-                    )
-                )
-                # Reflect line state change on parent schedule
-                line.schedule_id._refresh_state_from_lines()
-            except Exception as exc:
-                _logger.error(
-                    'Due Today Reminder: failed to send email for line %s — %s', line.id, exc
-                )
-
-        _logger.info(
-            'Due Today Reminder Notification: %d/%d email(s) sent for date %s.',
-            sent_count, len(lines), today,
-        )
+        return changed
 
     # ── Cron: Monthly PM Summary ─────────────────────────────────────────────
 

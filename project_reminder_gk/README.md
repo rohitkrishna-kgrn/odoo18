@@ -20,7 +20,7 @@ This module adds a periodic reminder scheduling system to Odoo projects. Each pr
 - Custom date picker in the wizard that restricts selectable dates to the valid period window
 - Automatic state transitions via daily cron jobs
 - Three email notification channels:
-  - Individual reminder email to project manager (2 days before due date)
+  - One daily email per scheduled action and project manager, with a PDF of all their projects
   - Monthly consolidated summary to each project manager (1st of month)
   - Monthly management summary to company approver (1st of month)
 - Smart button on project form showing reminder count
@@ -117,7 +117,9 @@ All jobs run at **06:00 UTC (10:00 UAE time)**.
 
 | Job | Frequency | Action |
 |---|---|---|
-| `cron_reminder_daily` | Daily | Update line states; send individual reminder emails 2 days before due date |
+| `cron_reminder_daily` | Daily | Update line states and email the changes |
+| `cron_upcoming_reminder_notification` | Daily (06:30 UTC) | Email the reminders due within 2 days |
+| `cron_due_today_reminder_notification` | Daily (07:00 UTC) | Email the reminders due today |
 | `cron_reminder_monthly_pm` | Monthly (1st) | Send consolidated monthly summary to each project manager |
 | `cron_reminder_monthly_approver` | Monthly (1st, 06:05 UTC) | Send management summary to `company.approver_user_id` |
 
@@ -125,11 +127,11 @@ All jobs run at **06:00 UTC (10:00 UAE time)**.
 
 ## Email Notifications
 
-### Individual Reminder Email
-- **Trigger:** Daily cron, 2 days before `reminder_date`
-- **Recipient:** Project manager (`project_manager_id.email`)
-- **Subject:** `Reminder: {Project Name} – {Period Label}`
-- **Content:** Project, customer, sale order, reminder type, period, reminder date, remarks
+### Daily Reminder Emails
+- **Trigger:** each of the three daily crons sends its own email
+- **Recipient:** each project manager with something to report, once a day per cron
+- **Subject:** `Project Reminders: {Scheduled Action} - {Date}`
+- **Attachment:** one PDF of all their projects with project, customer, sale order, reminder type, period, date, status and remarks
 
 ### Monthly PM Summary
 - **Trigger:** 1st of each month

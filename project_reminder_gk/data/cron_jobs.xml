@@ -7,9 +7,8 @@
     <data noupdate="0">
 
         <!-- ══════════════════════════════════════════════════════════════════
-             Cron 1 – Daily Status Update
-             Runs first each day to transition line states based on date.
-             (scheduled → upcoming → notification_sent → completed)
+             Cron 1 – Daily Status Update (06:00 UTC, 10:00 UAE)
+             Crons 1-3 each send a Project Manager one email with one PDF.
         ══════════════════════════════════════════════════════════════════════ -->
         <record id="cron_reminder_daily" model="ir.cron">
             <field name="name">Project Reminders: Daily Status Update</field>
@@ -23,10 +22,7 @@
         </record>
 
         <!-- ══════════════════════════════════════════════════════════════════
-             Cron 2 – Upcoming Reminder Notification
-             Fires daily at 06:30 UTC (10:30 UAE).
-             Sends the "Upcoming Reminder" email when
-             reminder_date = today + 2 days AND upcoming_mail_sent = False.
+             Cron 2 – Upcoming Reminder Notification (06:30 UTC, 10:30 UAE)
         ══════════════════════════════════════════════════════════════════════ -->
         <record id="cron_upcoming_reminder_notification" model="ir.cron">
             <field name="name">Project Reminders: Upcoming Reminder Notification</field>
@@ -40,11 +36,7 @@
         </record>
 
         <!-- ══════════════════════════════════════════════════════════════════
-             Cron 3 – Due Today Reminder Notification
-             Fires daily at 07:00 UTC (11:00 UAE).
-             Sends the "Due Today" email when
-             reminder_date = today AND due_today_mail_sent = False.
-             Also updates line status → Notification Sent.
+             Cron 3 – Due Today Reminder Notification (07:00 UTC, 11:00 UAE)
         ══════════════════════════════════════════════════════════════════════ -->
         <record id="cron_due_today_reminder_notification" model="ir.cron">
             <field name="name">Project Reminders: Due Today Reminder Notification</field>
@@ -59,6 +51,8 @@
 
         <!-- ══════════════════════════════════════════════════════════════════
              Cron 4 – Monthly PM Summary (1st of each month, 06:00 UTC)
+             nextcall is computed: a fixed past date would make every module
+             upgrade send the monthly emails at once.
         ══════════════════════════════════════════════════════════════════════ -->
         <record id="cron_reminder_monthly_pm" model="ir.cron">
             <field name="name">Project Reminders: Monthly PM Summary Email</field>
@@ -68,7 +62,7 @@
             <field name="interval_number">1</field>
             <field name="interval_type">months</field>
             <field name="active">True</field>
-            <field name="nextcall">2026-07-01 06:00:00</field>
+            <field name="nextcall" eval="(datetime.now() - timedelta(hours=6, minutes=0) + relativedelta(months=1, day=1, hour=6, minute=0, second=0)).strftime('%Y-%m-%d %H:%M:%S')"/>
         </record>
 
         <!-- ══════════════════════════════════════════════════════════════════
@@ -82,7 +76,7 @@
             <field name="interval_number">1</field>
             <field name="interval_type">months</field>
             <field name="active">True</field>
-            <field name="nextcall">2026-07-01 06:05:00</field>
+            <field name="nextcall" eval="(datetime.now() - timedelta(hours=6, minutes=5) + relativedelta(months=1, day=1, hour=6, minute=5, second=0)).strftime('%Y-%m-%d %H:%M:%S')"/>
         </record>
 
     </data>
