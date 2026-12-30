@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data noupdate="1">
+        <record id="mail_template_deadline_alert_digest" model="mail.template">
+            <field name="name">Daily Deadline Alerts</field>
+            <field name="model_id" ref="model_deadline_alert_digest_recipient"/>
+            <field name="subject">{{ 'Task' if object.report_type == 'task' else 'Project' }} Deadline Alerts - {{ object.date.strftime('%d %b %Y') }}</field>
+            <field name="email_from">{{ object.user_id.company_id.email_formatted or user.company_id.email_formatted or user.email_formatted }}</field>
+            <field name="body_html" type="html">
+                <div style="font-family: Arial, sans-serif; font-size: 13px; color: #333;">
+                    <p>Dear <t t-out="object.user_id.name"/>,</p>
+                    <p>Your <t t-out="object.report_type"/> deadline report for <strong t-out="object.date.strftime('%d %b %Y')"/> is attached as a PDF. It lists <strong t-out="object.record_count"/> <t t-out="object.report_type"/>(s) that are at or approaching their deadline and still open.</p>
+                    <p>Please complete them, or record a revised delivery date and the reason for the delay.</p>
+                    <p>Regards,<br/><t t-out="object.user_id.company_id.name"/></p>
+                </div>
+            </field>
+            <field name="auto_delete" eval="False"/>
+        </record>
+    </data>
+</odoo>

@@ -1,15 +1,16 @@
 """Proactive deadline alerts for projects and tasks.
 
-Two notifications go out per deadline, to the Project Manager and the head of
-the project's department:
+Each deadline is alerted twice:
 
   * an advance alert once the deadline comes within DEADLINE_ALERT_LEAD_DAYS
     days, and
   * a second alert on the deadline date itself, if the record is still open.
 
-Both are posted to the record's chatter addressed to the recipients, which
-gives an Odoo inbox notification plus an outgoing email — the same mechanism
-the rest of the custom modules notify with.
+They go to the Project Manager, the head of the project's department and the
+record's internal followers. This file decides what is owed an alert and to
+whom; each of the two scheduled actions hands that to ``deadline.alert.digest``,
+which sends every person one email a day per action, with one PDF. The record
+itself only gets a chatter note and the Project Manager's To-Do.
 
 Nothing is sent for a deadline that has already passed: the advance and
 due-date alerts are the whole feature, and overdue tracking is a separate
@@ -124,6 +125,39 @@ class DeadlineAlertMixin(models.AbstractModel):
             return self.env['res.users']
         return watchers.users.filtered(lambda u: u.active and not u.share)
 
+    def _deadline_alert_followers(self):
+        """{record id: users} following the records' discussions.
+
+        Followers have always received these alerts, because they used to be
+        posted as a chatter comment; asking core for the same list keeps each
+        person's follow settings in force. Archived and portal accounts are
+        left out, as in ``_deadline_alert_recipients``.
+        """
+        result = {record.id: self.env['res.users'] for record in self}
+        if not self:
+            return result
+        data = self.env['mail.followers']._get_recipient_data(
+            self, 'notification', self.env['ir.model.data']._xmlid_to_res_id('mail.mt_comment'))
+        for record_id, partners in data.items():
+            uids = [p['uid'] for p in partners.values() if p['uid']]
+            if record_id in result:
+                result[record_id] = self.env['res.users'].browse(uids).filtered(
+                    lambda u: u.active and not u.share)
+        return result
+
+    def _deadline_alert_kind(self, today):
+        """Which alert this record is owed: 'advance', 'due' or False.
+
+        Records already stamped for this exact deadline are owed nothing.
+        """
+        self.ensure_one()
+        deadline = self._deadline_alert_is_open() and self._deadline_alert_date()
+        if not deadline or deadline > today + timedelta(days=DEADLINE_ALERT_LEAD_DAYS):
+            return False
+        if deadline > today:
+            return self.deadline_alert_advance_sent_for != deadline and 'advance'
+        return self.deadline_alert_due_sent_for != deadline and 'due'
+
     # ------------------------------------------------------------------
     # Message body
     # ------------------------------------------------------------------
@@ -187,7 +221,9 @@ class DeadlineAlertMixin(models.AbstractModel):
         # deadline that has been moved does not leave a stale To-Do behind.
         self._deadline_alert_clear_activities()
 
-        self.activity_schedule(
+        # quick_update: no "assigned to you" email per To-Do, the daily report
+        # already covers it.
+        self.with_context(mail_activity_quick_update=True).activity_schedule(
             'mail.mail_activity_data_todo',
             date_deadline=deadline,
             summary="%s — due %s" % (
@@ -210,34 +246,28 @@ class DeadlineAlertMixin(models.AbstractModel):
             ('summary', 'like', DEADLINE_ALERT_ACTIVITY_MARKER),
         ]).unlink()
 
-    def _deadline_alert_notify(self, kind):
-        """Post the alert for every record in self and stamp it as sent."""
-        stamp_field = (
-            'deadline_alert_advance_sent_for' if kind == 'advance'
-            else 'deadline_alert_due_sent_for'
-        )
-        for record in self:
-            deadline = record._deadline_alert_date()
-            recipients = record._deadline_alert_recipients()
-            body = record._deadline_alert_body(kind, deadline)
+    def _deadline_alert_mark_done(self, today, recipients):
+        """Log the alert on the record, raise the To-Do and stamp it as sent.
 
-            if recipients:
-                record.message_post(
-                    body=body,
-                    partner_ids=recipients.mapped('partner_id').ids,
-                    subtype_xmlid='mail.mt_comment',
-                )
-            else:
-                # Still leave the trail on the record, and still stamp it, so
-                # an unassigned record does not re-notify nobody every day.
-                record.message_post(body=body + (Markup("<p><i>%s</i></p>") % _(
-                    "No Project Manager, department head or Deadline Alert "
-                    "Watcher could be identified to notify.")))
+        Logged, not posted: a posted message would email everybody again.
+        """
+        self.ensure_one()
+        kind = self._deadline_alert_kind(today)
+        deadline = self._deadline_alert_date()
+        body = self._deadline_alert_body(kind, deadline)
+        if not recipients:
+            # Still leave the trail on the record, and still stamp it, so
+            # an unassigned record does not re-notify nobody every day.
+            body += Markup("<p><i>%s</i></p>") % _(
+                "No Project Manager, department head or Deadline Alert "
+                "Watcher could be identified to notify.")
+        self._message_log(body=body)
 
-            if kind == 'advance':
-                record._deadline_alert_schedule_activity(deadline)
-
-            record.write({stamp_field: deadline})
+        if kind == 'advance':
+            self._deadline_alert_schedule_activity(deadline)
+            self.deadline_alert_advance_sent_for = deadline
+        else:
+            self.deadline_alert_due_sent_for = deadline
 
     # ------------------------------------------------------------------
     # Test send
@@ -395,12 +425,12 @@ class DeadlineAlertMixin(models.AbstractModel):
 
     @api.model
     def _cron_deadline_alerts(self):
-        """Send whichever deadline alerts are owed today.
+        """Send the daily report of the alerts owed today.
 
         One window query covers both alerts — everything due between today and
-        today + lead days — and each record is then sorted into the advance or
-        the due-date bucket. Records already stamped for that exact deadline
-        are skipped, so re-running on the same day sends nothing.
+        today + lead days. Records already stamped for that exact deadline are
+        skipped. Each person gets one email listing all of theirs, see
+        ``deadline.alert.digest``.
 
         A deadline set *inside* the lead window (a task created three days
         before it is due) still gets its advance alert on the next run rather
@@ -415,30 +445,10 @@ class DeadlineAlertMixin(models.AbstractModel):
             (deadline_field, '<=', "%s 23:59:59" % window_end),
         ])
 
-        advance = self.browse()
-        due = self.browse()
-        for record in candidates:
-            if not record._deadline_alert_is_open():
-                continue
-            deadline = record._deadline_alert_date()
-            if not deadline:
-                continue
-            if deadline == today:
-                if record.deadline_alert_due_sent_for != deadline:
-                    due |= record
-            elif today < deadline <= window_end:
-                if record.deadline_alert_advance_sent_for != deadline:
-                    advance |= record
-
-        if advance:
-            advance._deadline_alert_notify('advance')
-        if due:
-            due._deadline_alert_notify('due')
-
-        _logger.info(
-            "Deadline alerts on %s: %s scanned, %s advance, %s due today.",
-            self._name, len(candidates), len(advance), len(due),
-        )
+        owed = candidates.filtered(lambda record: record._deadline_alert_kind(today))
+        _logger.info("Deadline alerts on %s: %s scanned, %s owed an alert.",
+                     self._name, len(candidates), len(owed))
+        self.env['deadline.alert.digest']._send_daily_report(owed)
 
 
 class ProjectProject(models.Model):

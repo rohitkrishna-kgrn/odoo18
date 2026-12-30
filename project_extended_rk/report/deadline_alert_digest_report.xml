@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- The running header is painted downwards from (margin_top -
+         header_spacing): keep header_spacing above its height (about 14 mm
+         with the logo), or it covers the first lines of every page. -->
+    <record id="paperformat_deadline_alert_digest" model="report.paperformat">
+        <field name="name">Deadline Alerts (A4 landscape)</field>
+        <field name="format">A4</field>
+        <field name="orientation">Landscape</field>
+        <field name="margin_top">28</field>
+        <field name="margin_bottom">14</field>
+        <field name="margin_left">8</field>
+        <field name="margin_right">8</field>
+        <field name="header_line" eval="False"/>
+        <field name="header_spacing">18</field>
+        <field name="dpi">90</field>
+    </record>
+
+    <record id="action_report_deadline_alert_digest" model="ir.actions.report">
+        <field name="name">Deadline Alerts</field>
+        <field name="model">deadline.alert.digest.recipient</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">project_extended_rk.report_deadline_alert_digest</field>
+        <field name="report_file">project_extended_rk.report_deadline_alert_digest</field>
+        <field name="paperformat_id" ref="paperformat_deadline_alert_digest"/>
+    </record>
+
+    <template id="report_deadline_alert_digest">
+        <t t-call="web.html_container">
+            <t t-foreach="docs" t-as="doc">
+                <t t-set="rows" t-value="doc._report_rows()"/>
+                <t t-set="is_task" t-value="doc.report_type == 'task'"/>
+                <div class="header" style="font-family:'DejaVu Sans',Arial,sans-serif;font-size:10px;color:#555;">
+                    <div style="display:table;width:100%;border-bottom:2px solid #714B67;">
+                        <div style="display:table-row;">
+                            <div style="display:table-cell;padding-bottom:5px;vertical-align:bottom;">
+                                <div style="font-size:14px;font-weight:bold;color:#714B67;"><t t-out="'Task' if is_task else 'Project'"/> Deadline Alerts</div>
+                                <div style="margin-top:3px;">Generated on <t t-out="doc._generated_on()"/></div>
+                            </div>
+                            <div style="display:table-cell;padding-bottom:5px;text-align:right;vertical-align:bottom;"><t t-call="project_extended_rk.kgrn_pdf_logo"/></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="article">
+                    <style>
+                        .dl_r { font-family: 'DejaVu Sans', Arial, sans-serif; font-size: 9px; color: #333; }
+                        .dl_r table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+                        .dl_r thead { display: table-header-group; }
+                        .dl_r tr { page-break-inside: avoid; }
+                        .dl_r th { background: #714B67; color: #fff; border: 1px solid #bbb; padding: 5px 4px; text-align: left; vertical-align: middle; }
+                        .dl_r td { border: 1px solid #ccc; padding: 4px; vertical-align: top; word-wrap: break-word; }
+                        .dl_r .c { text-align: center; }
+                        .dl_r .dl_red { background: #ffc7ce; color: #9c0006; font-weight: bold; }
+                        .dl_r .dl_amber { background: #ffeb9c; color: #9c6500; font-weight: bold; }
+                    </style>
+                    <div class="page dl_r">
+                        <div style="margin-bottom:8px;">
+                            Prepared for <b t-out="doc.user_id.name"/>
+                            &#160;|&#160; <t t-out="len(rows)"/> <t t-out="doc.report_type"/>(s)
+                        </div>
+
+                        <table t-if="not is_task">
+                            <thead>
+                                <tr>
+                                    <th class="c" style="width:3%;">#</th>
+                                    <th style="width:25%;">Project</th>
+                                    <th style="width:8%;">SE Number</th>
+                                    <th style="width:18%;">Customer</th>
+                                    <th style="width:12%;">Project Manager</th>
+                                    <th style="width:10%;">Department</th>
+                                    <th class="c" style="width:8%;">Deadline</th>
+                                    <th style="width:8%;">Status</th>
+                                    <th class="c" style="width:8%;">Remaining / Overdue</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr t-foreach="rows" t-as="row">
+                                    <td class="c" t-out="row_index + 1"/>
+                                    <td t-out="row['project']"/>
+                                    <td t-out="row['se_number']"/>
+                                    <td t-out="row['customer']"/>
+                                    <td t-out="row['manager']"/>
+                                    <td t-out="row['department']"/>
+                                    <td class="c" t-out="row['deadline']"/>
+                                    <td t-out="row['status']"/>
+                                    <td t-attf-class="c {{ row['css'] }}" t-out="row['remaining']"/>
+                                </tr>
+                            </tbody>
+                        </table>
+
+                        <table t-else="">
+                            <thead>
+                                <tr>
+                                    <th class="c" style="width:3%;">#</th>
+                                    <th style="width:18%;">Project</th>
+                                    <th style="width:7%;">SE Number</th>
+                                    <th style="width:14%;">Customer</th>
+                                    <th style="width:16%;">Task</th>
+                                    <th style="width:10%;">Assigned To</th>
+                                    <th style="width:9%;">Project Manager</th>
+                                    <th class="c" style="width:8%;">Deadline</th>
+                                    <th style="width:7%;">Status</th>
+                                    <th class="c" style="width:8%;">Remaining / Overdue</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr t-foreach="rows" t-as="row">
+                                    <td class="c" t-out="row_index + 1"/>
+                                    <td t-out="row['project']"/>
+                                    <td t-out="row['se_number']"/>
+                                    <td t-out="row['customer']"/>
+                                    <td t-out="row['task']"/>
+                                    <td t-out="row['assignees']"/>
+                                    <td t-out="row['manager']"/>
+                                    <td class="c" t-out="row['deadline']"/>
+                                    <td t-out="row['status']"/>
+                                    <td t-attf-class="c {{ row['css'] }}" t-out="row['remaining']"/>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="footer" style="font-family:'DejaVu Sans',Arial,sans-serif;font-size:9px;color:#777;text-align:right;">
+                    Page <span class="page"/> of <span class="topage"/>
+                </div>
+            </t>
+        </t>
+    </template>
+
+</odoo>

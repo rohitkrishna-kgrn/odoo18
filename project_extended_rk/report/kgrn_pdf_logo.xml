@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- KGRN logo for the header of emailed PDFs. Embedded, so printing does
+         not depend on wkhtmltopdf reaching the website, and the same for every
+         company. Needs `doc` in the
+         calling template. Usage: <t t-call="project_extended_rk.kgrn_pdf_logo"/> -->
+    <record id="kgrn_logo" model="ir.attachment">
+        <field name="name">KGRN logo (PDF reports)</field>
+        <field name="datas" type="base64" file="crm_extended_rk/static/src/img/logo-kgrn.png"/>
+        <field name="mimetype">image/png</field>
+        <field name="public" eval="True"/>
+    </record>
+
+    <template id="kgrn_pdf_logo">
+        <img t-att-src="'data:image/png;base64,' + doc.env.ref('project_extended_rk.kgrn_logo').sudo().datas.decode()" style="height:15mm;" alt="KGRN Chartered Accountants"/>
+    </template>
+
+</odoo>
