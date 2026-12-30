@@ -1,6 +1,6 @@
 {
     'name': 'Project Reminder GK',
-    'version': '18.0.1.1.0',
+    'version': '18.0.1.1.1',
     'summary': 'Periodic reminder management for projects — yearly, half-yearly, quarterly and monthly',
     'category': 'Project',
     'author': 'KGRN',

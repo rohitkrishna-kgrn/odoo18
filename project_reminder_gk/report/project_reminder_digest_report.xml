@@ -1,18 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
 
-    <!-- Keep (margin_top - header_spacing) above the header's height, or the
-         header covers the first lines of every page. -->
+    <!-- Embedded in the PDF, so printing does not depend on wkhtmltopdf
+         reaching the website. -->
+    <record id="kgrn_logo" model="ir.attachment">
+        <field name="name">KGRN logo (project reminder PDFs)</field>
+        <field name="datas" type="base64" file="crm_extended_rk/static/src/img/logo-kgrn.png"/>
+        <field name="mimetype">image/png</field>
+        <field name="public" eval="True"/>
+    </record>
+
+    <!-- The header is painted downwards from (margin_top - header_spacing):
+         keep header_spacing above the header's height (about 14 mm with the
+         logo), or it covers the first lines of every page. -->
     <record id="paperformat_project_reminder_digest" model="report.paperformat">
         <field name="name">Project Reminders (A4 landscape)</field>
         <field name="format">A4</field>
         <field name="orientation">Landscape</field>
-        <field name="margin_top">20</field>
+        <field name="margin_top">28</field>
         <field name="margin_bottom">14</field>
         <field name="margin_left">8</field>
         <field name="margin_right">8</field>
         <field name="header_line" eval="False"/>
-        <field name="header_spacing">9</field>
+        <field name="header_spacing">18</field>
         <field name="dpi">90</field>
     </record>
 
@@ -31,8 +41,13 @@
                 <div class="header" style="font-family:'DejaVu Sans',Arial,sans-serif;font-size:10px;color:#555;">
                     <table style="width:100%;border:0;border-bottom:2px solid #1a3c6e;">
                         <tr>
-                            <td style="border:0;padding:0 0 4px 0;font-size:14px;font-weight:bold;color:#1a3c6e;">Project Reminders: <t t-out="doc._title()"/> - <t t-out="doc.date.strftime('%d %b %Y')"/></td>
-                            <td style="border:0;padding:0 0 4px 0;text-align:right;">Generated on <t t-out="doc._generated_on()"/></td>
+                            <td style="border:0;padding:0 0 5px 0;vertical-align:bottom;">
+                                <div style="font-size:14px;font-weight:bold;color:#1a3c6e;">Project Reminders: <t t-out="doc._title()"/> - <t t-out="doc.date.strftime('%d %b %Y')"/></div>
+                                <div style="margin-top:3px;">Generated on <t t-out="doc._generated_on()"/></div>
+                            </td>
+                            <td style="border:0;padding:0 0 5px 0;text-align:right;vertical-align:bottom;">
+                                <img t-att-src="'data:image/png;base64,' + doc.env.ref('project_reminder_gk.kgrn_logo').sudo().datas.decode()" style="height:15mm;" alt="KGRN Chartered Accountants"/>
+                            </td>
                         </tr>
                     </table>
                 </div>
